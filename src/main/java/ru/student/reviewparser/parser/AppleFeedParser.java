@@ -1,5 +1,6 @@
 package ru.student.reviewparser.parser;
 
+import ru.student.reviewparser.metrics.ParserMetrics;
 import ru.student.reviewparser.model.ParsedReview;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -10,13 +11,37 @@ import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 public class AppleFeedParser {
 
     private final JsonMapper mapper =
             JsonMapper.builder().build();
 
+    private final ParserMetrics metrics;
+
+    public AppleFeedParser() {
+        this.metrics = null;
+    }
+
+    public AppleFeedParser(ParserMetrics metrics) {
+        this.metrics = Objects.requireNonNull(metrics);
+    }
+
     public List<ParsedReview> parse(
+            String json,
+            String sourceUrl
+    ) {
+        if (metrics == null) {
+            return parseInternal(json, sourceUrl);
+        }
+
+        return metrics.recordParsing(
+                () -> parseInternal(json, sourceUrl)
+        );
+    }
+
+    private List<ParsedReview> parseInternal(
             String json,
             String sourceUrl
     ) {

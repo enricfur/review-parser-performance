@@ -2,7 +2,10 @@ package ru.student.reviewparser.collector;
 
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import ru.student.reviewparser.metrics.ParserMetrics;
 import ru.student.reviewparser.model.ParsedReview;
 
 import java.io.IOException;
@@ -18,14 +21,24 @@ public class ReviewH2Storage implements ReviewStorage {
 
     private final JdbcTemplate jdbcTemplate;
     private final TransactionTemplate transactionTemplate;
+    private final ParserMetrics metrics;
 
     public ReviewH2Storage(
             JdbcTemplate jdbcTemplate,
             TransactionTemplate transactionTemplate
     ) {
+        this(jdbcTemplate, transactionTemplate, null);
+    }
+
+    public ReviewH2Storage(
+            JdbcTemplate jdbcTemplate,
+            TransactionTemplate transactionTemplate,
+            ParserMetrics metrics
+    ) {
         this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate);
         this.transactionTemplate =
                 Objects.requireNonNull(transactionTemplate);
+        this.metrics = metrics;
     }
 
     @Override
@@ -138,6 +151,8 @@ public class ReviewH2Storage implements ReviewStorage {
         try {
             transactionTemplate.executeWithoutResult(status -> {
 
+                long writtenRows = 0;
+
                 for (Map.Entry<Long, List<ParsedReview>> entry
                         : sourceReviews.entrySet()) {
 
@@ -156,7 +171,7 @@ public class ReviewH2Storage implements ReviewStorage {
 
                         ParsedReview review = reviews.get(position);
 
-                        jdbcTemplate.update(
+                        writtenRows += jdbcTemplate.update(
                                 """
                                 INSERT INTO reviews (
                                     source_id,
@@ -182,6 +197,22 @@ public class ReviewH2Storage implements ReviewStorage {
                                 position
                         );
                     }
+                }
+
+                if (metrics != null && writtenRows > 0) {
+                    long committedRows = writtenRows;
+
+                    TransactionSynchronizationManager
+                            .registerSynchronization(
+                                    new TransactionSynchronization() {
+                                        @Override
+                                        public void afterCommit() {
+                                            metrics.recordDatabaseWrites(
+                                                    committedRows
+                                            );
+                                        }
+                                    }
+                            );
                 }
             });
 

@@ -1,5 +1,6 @@
 package ru.student.reviewparser.collector;
 
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
@@ -7,6 +8,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
+import ru.student.reviewparser.metrics.ParserMetrics;
 import ru.student.reviewparser.parser.AppleFeedParser;
 import ru.student.reviewparser.parser.DostupnoePravoReviewParser;
 import ru.student.reviewparser.source.SourceFileStorage;
@@ -22,6 +24,11 @@ import java.nio.file.Path;
 public class CollectorConfiguration {
 
     @Bean
+    public ParserMetrics parserMetrics(MeterRegistry meterRegistry) {
+        return new ParserMetrics(meterRegistry);
+    }
+
+    @Bean
     public JsonLoader jsonLoader() {
         return new WebClientJsonLoader();
     }
@@ -32,13 +39,17 @@ public class CollectorConfiguration {
     }
 
     @Bean
-    public AppleFeedParser appleFeedParser() {
-        return new AppleFeedParser();
+    public AppleFeedParser appleFeedParser(
+            ParserMetrics metrics
+    ) {
+        return new AppleFeedParser(metrics);
     }
 
     @Bean
-    public DostupnoePravoReviewParser dostupnoePravoReviewParser() {
-        return new DostupnoePravoReviewParser();
+    public DostupnoePravoReviewParser dostupnoePravoReviewParser(
+            ParserMetrics metrics
+    ) {
+        return new DostupnoePravoReviewParser(metrics);
     }
 
     @Bean
@@ -117,11 +128,13 @@ public class CollectorConfiguration {
     )
     public ReviewStorage reviewH2Storage(
             JdbcTemplate jdbcTemplate,
-            TransactionTemplate transactionTemplate
+            TransactionTemplate transactionTemplate,
+            ParserMetrics metrics
     ) {
         return new ReviewH2Storage(
                 jdbcTemplate,
-                transactionTemplate
+                transactionTemplate,
+                metrics
         );
     }
 
@@ -137,6 +150,7 @@ public class CollectorConfiguration {
             SourceRegistry registry,
             ReviewCollector collector,
             ReviewStorage reviewStorage,
+            ParserMetrics metrics,
             @Value("${review.collection.schedule-interval-seconds:60}")
             long scheduleIntervalSeconds
     ) {
@@ -144,7 +158,8 @@ public class CollectorConfiguration {
                 registry,
                 collector,
                 scheduleIntervalSeconds,
-                reviewStorage
+                reviewStorage,
+                metrics
         );
     }
 }
