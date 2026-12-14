@@ -2,6 +2,7 @@ package ru.student.reviewparser.parser;
 
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Element;
+import ru.student.reviewparser.metrics.ParserMetrics;
 import ru.student.reviewparser.model.ParsedReview;
 
 import java.math.BigDecimal;
@@ -9,6 +10,7 @@ import java.net.URI;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.util.Objects;
 
 public class DostupnoePravoReviewParser {
 
@@ -17,7 +19,30 @@ public class DostupnoePravoReviewParser {
     private static final DateTimeFormatter DATE_FORMAT =
             DateTimeFormatter.ofPattern("dd.MM.uuuu");
 
+    private final ParserMetrics metrics;
+
+    public DostupnoePravoReviewParser() {
+        this.metrics = null;
+    }
+
+    public DostupnoePravoReviewParser(ParserMetrics metrics) {
+        this.metrics = Objects.requireNonNull(metrics);
+    }
+
     public ParsedReview parse(String html, String sourceUrl) {
+        if (metrics == null) {
+            return parseInternal(html, sourceUrl);
+        }
+
+        return metrics.recordParsing(
+                () -> parseInternal(html, sourceUrl)
+        );
+    }
+
+    private ParsedReview parseInternal(
+            String html,
+            String sourceUrl
+    ) {
         URI uri = validateUrl(sourceUrl);
 
         String safeUrl = uri.getScheme() + "://"
@@ -67,6 +92,19 @@ public class DostupnoePravoReviewParser {
     }
 
     public ParsedReview parseCard(
+            String cardHtml,
+            String objectUrl
+    ) {
+        if (metrics == null) {
+            return parseCardInternal(cardHtml, objectUrl);
+        }
+
+        return metrics.recordParsing(
+                () -> parseCardInternal(cardHtml, objectUrl)
+        );
+    }
+
+    private ParsedReview parseCardInternal(
             String cardHtml,
             String objectUrl
     ) {

@@ -1,0 +1,791 @@
+{
+    "id":  null,
+    "editable":  true,
+    "time":  {
+                 "to":  "now",
+                 "from":  "now-15m"
+             },
+    "templating":  {
+                       "list":  [
+
+                                ]
+                   },
+    "__inputs":  [
+                     {
+                         "label":  "Prometheus",
+                         "pluginId":  "prometheus",
+                         "name":  "DS_PROMETHEUS",
+                         "pluginName":  "Prometheus",
+                         "type":  "datasource"
+                     }
+                 ],
+    "title":  "Review Parser V2 - Performance Monitoring",
+    "tags":  [
+                 "review-parser",
+                 "performance",
+                 "upp"
+             ],
+    "annotations":  {
+                        "list":  [
+
+                                 ]
+                    },
+    "uid":  "review-parser-performance",
+    "version":  1,
+    "timezone":  "browser",
+    "refresh":  "5s",
+    "schemaVersion":  39,
+    "description":  "Application performance monitoring with Micrometer and Prometheus.",
+    "panels":  [
+                   {
+                       "options":  {
+                                       "legend":  {
+                                                      "placement":  "bottom",
+                                                      "showLegend":  true,
+                                                      "calcs":  [
+
+                                                                ],
+                                                      "displayMode":  "list"
+                                                  },
+                                       "tooltip":  {
+                                                       "sort":  "none",
+                                                       "mode":  "multi"
+                                                   }
+                                   },
+                       "id":  1,
+                       "type":  "timeseries",
+                       "description":  "Mean parser invocation duration over the last minute.",
+                       "datasource":  {
+                                          "type":  "prometheus",
+                                          "uid":  "${DS_PROMETHEUS}"
+                                      },
+                       "fieldConfig":  {
+                                           "defaults":  {
+                                                            "custom":  {
+                                                                           "spanNulls":  false,
+                                                                           "lineWidth":  2,
+                                                                           "showPoints":  "auto",
+                                                                           "drawStyle":  "line",
+                                                                           "fillOpacity":  10
+                                                                       },
+                                                            "min":  0,
+                                                            "unit":  "ms"
+                                                        },
+                                           "overrides":  [
+
+                                                         ]
+                                       },
+                       "targets":  [
+                                       {
+                                           "legendFormat":  "Average",
+                                           "datasource":  {
+                                                              "type":  "prometheus",
+                                                              "uid":  "${DS_PROMETHEUS}"
+                                                          },
+                                           "refId":  "A",
+                                           "expr":  "1000 * (sum(rate(review_parser_duration_seconds_sum{job=\"review-parser\"}[1m])) / sum(rate(review_parser_duration_seconds_count{job=\"review-parser\"}[1m])))",
+                                           "instant":  false,
+                                           "editorMode":  "code",
+                                           "range":  true
+                                       }
+                                   ],
+                       "title":  "Parser Duration - Average",
+                       "gridPos":  {
+                                       "y":  0,
+                                       "w":  12,
+                                       "h":  8,
+                                       "x":  0
+                                   }
+                   },
+                   {
+                       "options":  {
+                                       "legend":  {
+                                                      "placement":  "bottom",
+                                                      "showLegend":  true,
+                                                      "calcs":  [
+
+                                                                ],
+                                                      "displayMode":  "list"
+                                                  },
+                                       "tooltip":  {
+                                                       "sort":  "none",
+                                                       "mode":  "multi"
+                                                   }
+                                   },
+                       "id":  2,
+                       "type":  "timeseries",
+                       "description":  "Estimated 95th percentile from parser histogram buckets.",
+                       "datasource":  {
+                                          "type":  "prometheus",
+                                          "uid":  "${DS_PROMETHEUS}"
+                                      },
+                       "fieldConfig":  {
+                                           "defaults":  {
+                                                            "custom":  {
+                                                                           "spanNulls":  false,
+                                                                           "lineWidth":  2,
+                                                                           "showPoints":  "auto",
+                                                                           "drawStyle":  "line",
+                                                                           "fillOpacity":  10
+                                                                       },
+                                                            "min":  0,
+                                                            "unit":  "ms"
+                                                        },
+                                           "overrides":  [
+
+                                                         ]
+                                       },
+                       "targets":  [
+                                       {
+                                           "legendFormat":  "p95",
+                                           "datasource":  {
+                                                              "type":  "prometheus",
+                                                              "uid":  "${DS_PROMETHEUS}"
+                                                          },
+                                           "refId":  "A",
+                                           "expr":  "1000 * histogram_quantile(0.95, sum by (le) (rate(review_parser_duration_seconds_bucket{job=\"review-parser\"}[1m])))",
+                                           "instant":  false,
+                                           "editorMode":  "code",
+                                           "range":  true
+                                       }
+                                   ],
+                       "title":  "Parser Latency p95",
+                       "gridPos":  {
+                                       "y":  0,
+                                       "w":  12,
+                                       "h":  8,
+                                       "x":  12
+                                   }
+                   },
+                   {
+                       "options":  {
+                                       "legend":  {
+                                                      "placement":  "bottom",
+                                                      "showLegend":  true,
+                                                      "calcs":  [
+
+                                                                ],
+                                                      "displayMode":  "list"
+                                                  },
+                                       "tooltip":  {
+                                                       "sort":  "none",
+                                                       "mode":  "multi"
+                                                   }
+                                   },
+                       "id":  3,
+                       "type":  "timeseries",
+                       "description":  "Mean and p95 collection duration over the last minute.",
+                       "datasource":  {
+                                          "type":  "prometheus",
+                                          "uid":  "${DS_PROMETHEUS}"
+                                      },
+                       "fieldConfig":  {
+                                           "defaults":  {
+                                                            "custom":  {
+                                                                           "spanNulls":  false,
+                                                                           "lineWidth":  2,
+                                                                           "showPoints":  "auto",
+                                                                           "drawStyle":  "line",
+                                                                           "fillOpacity":  10
+                                                                       },
+                                                            "min":  0,
+                                                            "unit":  "s"
+                                                        },
+                                           "overrides":  [
+
+                                                         ]
+                                       },
+                       "targets":  [
+                                       {
+                                           "legendFormat":  "Average",
+                                           "datasource":  {
+                                                              "type":  "prometheus",
+                                                              "uid":  "${DS_PROMETHEUS}"
+                                                          },
+                                           "refId":  "A",
+                                           "expr":  "sum(rate(review_collection_duration_seconds_sum{job=\"review-parser\"}[1m])) / sum(rate(review_collection_duration_seconds_count{job=\"review-parser\"}[1m]))",
+                                           "instant":  false,
+                                           "editorMode":  "code",
+                                           "range":  true
+                                       },
+                                       {
+                                           "legendFormat":  "p95",
+                                           "datasource":  {
+                                                              "type":  "prometheus",
+                                                              "uid":  "${DS_PROMETHEUS}"
+                                                          },
+                                           "refId":  "B",
+                                           "expr":  "histogram_quantile(0.95, sum by (le) (rate(review_collection_duration_seconds_bucket{job=\"review-parser\"}[1m])))",
+                                           "instant":  false,
+                                           "editorMode":  "code",
+                                           "range":  true
+                                       }
+                                   ],
+                       "title":  "Collection Duration",
+                       "gridPos":  {
+                                       "y":  8,
+                                       "w":  12,
+                                       "h":  8,
+                                       "x":  0
+                                   }
+                   },
+                   {
+                       "options":  {
+                                       "legend":  {
+                                                      "placement":  "bottom",
+                                                      "showLegend":  true,
+                                                      "calcs":  [
+
+                                                                ],
+                                                      "displayMode":  "list"
+                                                  },
+                                       "tooltip":  {
+                                                       "sort":  "none",
+                                                       "mode":  "multi"
+                                                   }
+                                   },
+                       "id":  4,
+                       "type":  "timeseries",
+                       "description":  "Cumulative successful and failed parser invocations.",
+                       "datasource":  {
+                                          "type":  "prometheus",
+                                          "uid":  "${DS_PROMETHEUS}"
+                                      },
+                       "fieldConfig":  {
+                                           "defaults":  {
+                                                            "custom":  {
+                                                                           "spanNulls":  false,
+                                                                           "lineWidth":  2,
+                                                                           "showPoints":  "auto",
+                                                                           "drawStyle":  "line",
+                                                                           "fillOpacity":  10
+                                                                       },
+                                                            "min":  0,
+                                                            "unit":  "short"
+                                                        },
+                                           "overrides":  [
+
+                                                         ]
+                                       },
+                       "targets":  [
+                                       {
+                                           "legendFormat":  "Success",
+                                           "datasource":  {
+                                                              "type":  "prometheus",
+                                                              "uid":  "${DS_PROMETHEUS}"
+                                                          },
+                                           "refId":  "A",
+                                           "expr":  "sum(review_parser_success_total{job=\"review-parser\"})",
+                                           "instant":  false,
+                                           "editorMode":  "code",
+                                           "range":  true
+                                       },
+                                       {
+                                           "legendFormat":  "Failure",
+                                           "datasource":  {
+                                                              "type":  "prometheus",
+                                                              "uid":  "${DS_PROMETHEUS}"
+                                                          },
+                                           "refId":  "B",
+                                           "expr":  "sum(review_parser_failure_total{job=\"review-parser\"})",
+                                           "instant":  false,
+                                           "editorMode":  "code",
+                                           "range":  true
+                                       }
+                                   ],
+                       "title":  "Parser Success / Failure",
+                       "gridPos":  {
+                                       "y":  8,
+                                       "w":  12,
+                                       "h":  8,
+                                       "x":  12
+                                   }
+                   },
+                   {
+                       "options":  {
+                                       "legend":  {
+                                                      "placement":  "bottom",
+                                                      "showLegend":  true,
+                                                      "calcs":  [
+
+                                                                ],
+                                                      "displayMode":  "list"
+                                                  },
+                                       "tooltip":  {
+                                                       "sort":  "none",
+                                                       "mode":  "multi"
+                                                   }
+                                   },
+                       "id":  5,
+                       "type":  "timeseries",
+                       "description":  "Cumulative completed collection operations by outcome.",
+                       "datasource":  {
+                                          "type":  "prometheus",
+                                          "uid":  "${DS_PROMETHEUS}"
+                                      },
+                       "fieldConfig":  {
+                                           "defaults":  {
+                                                            "custom":  {
+                                                                           "spanNulls":  false,
+                                                                           "lineWidth":  2,
+                                                                           "showPoints":  "auto",
+                                                                           "drawStyle":  "line",
+                                                                           "fillOpacity":  10
+                                                                       },
+                                                            "min":  0,
+                                                            "unit":  "short"
+                                                        },
+                                           "overrides":  [
+
+                                                         ]
+                                       },
+                       "targets":  [
+                                       {
+                                           "legendFormat":  "Success",
+                                           "datasource":  {
+                                                              "type":  "prometheus",
+                                                              "uid":  "${DS_PROMETHEUS}"
+                                                          },
+                                           "refId":  "A",
+                                           "expr":  "sum(review_collection_success_total{job=\"review-parser\"})",
+                                           "instant":  false,
+                                           "editorMode":  "code",
+                                           "range":  true
+                                       },
+                                       {
+                                           "legendFormat":  "Failure",
+                                           "datasource":  {
+                                                              "type":  "prometheus",
+                                                              "uid":  "${DS_PROMETHEUS}"
+                                                          },
+                                           "refId":  "B",
+                                           "expr":  "sum(review_collection_failure_total{job=\"review-parser\"})",
+                                           "instant":  false,
+                                           "editorMode":  "code",
+                                           "range":  true
+                                       }
+                                   ],
+                       "title":  "Collection Success / Failure",
+                       "gridPos":  {
+                                       "y":  16,
+                                       "w":  12,
+                                       "h":  8,
+                                       "x":  0
+                                   }
+                   },
+                   {
+                       "options":  {
+                                       "legend":  {
+                                                      "placement":  "bottom",
+                                                      "showLegend":  true,
+                                                      "calcs":  [
+
+                                                                ],
+                                                      "displayMode":  "list"
+                                                  },
+                                       "tooltip":  {
+                                                       "sort":  "none",
+                                                       "mode":  "multi"
+                                                   }
+                                   },
+                       "id":  6,
+                       "type":  "timeseries",
+                       "description":  "Cumulative committed review rows written to H2.",
+                       "datasource":  {
+                                          "type":  "prometheus",
+                                          "uid":  "${DS_PROMETHEUS}"
+                                      },
+                       "fieldConfig":  {
+                                           "defaults":  {
+                                                            "custom":  {
+                                                                           "spanNulls":  false,
+                                                                           "lineWidth":  2,
+                                                                           "showPoints":  "auto",
+                                                                           "drawStyle":  "line",
+                                                                           "fillOpacity":  10
+                                                                       },
+                                                            "min":  0,
+                                                            "unit":  "short"
+                                                        },
+                                           "overrides":  [
+
+                                                         ]
+                                       },
+                       "targets":  [
+                                       {
+                                           "legendFormat":  "Committed rows",
+                                           "datasource":  {
+                                                              "type":  "prometheus",
+                                                              "uid":  "${DS_PROMETHEUS}"
+                                                          },
+                                           "refId":  "A",
+                                           "expr":  "sum(review_db_records_written_total{job=\"review-parser\"})",
+                                           "instant":  false,
+                                           "editorMode":  "code",
+                                           "range":  true
+                                       }
+                                   ],
+                       "title":  "Database Records Written",
+                       "gridPos":  {
+                                       "y":  16,
+                                       "w":  12,
+                                       "h":  8,
+                                       "x":  12
+                                   }
+                   },
+                   {
+                       "options":  {
+                                       "legend":  {
+                                                      "placement":  "bottom",
+                                                      "showLegend":  true,
+                                                      "calcs":  [
+
+                                                                ],
+                                                      "displayMode":  "list"
+                                                  },
+                                       "tooltip":  {
+                                                       "sort":  "none",
+                                                       "mode":  "multi"
+                                                   }
+                                   },
+                       "id":  7,
+                       "type":  "timeseries",
+                       "description":  "Active workers, queued tasks and current pool size.",
+                       "datasource":  {
+                                          "type":  "prometheus",
+                                          "uid":  "${DS_PROMETHEUS}"
+                                      },
+                       "fieldConfig":  {
+                                           "defaults":  {
+                                                            "custom":  {
+                                                                           "spanNulls":  false,
+                                                                           "lineWidth":  2,
+                                                                           "showPoints":  "auto",
+                                                                           "drawStyle":  "line",
+                                                                           "fillOpacity":  10
+                                                                       },
+                                                            "min":  0,
+                                                            "unit":  "short"
+                                                        },
+                                           "overrides":  [
+
+                                                         ]
+                                       },
+                       "targets":  [
+                                       {
+                                           "legendFormat":  "Active",
+                                           "datasource":  {
+                                                              "type":  "prometheus",
+                                                              "uid":  "${DS_PROMETHEUS}"
+                                                          },
+                                           "refId":  "A",
+                                           "expr":  "review_executor_active{job=\"review-parser\"}",
+                                           "instant":  false,
+                                           "editorMode":  "code",
+                                           "range":  true
+                                       },
+                                       {
+                                           "legendFormat":  "Queued",
+                                           "datasource":  {
+                                                              "type":  "prometheus",
+                                                              "uid":  "${DS_PROMETHEUS}"
+                                                          },
+                                           "refId":  "B",
+                                           "expr":  "review_executor_queued{job=\"review-parser\"}",
+                                           "instant":  false,
+                                           "editorMode":  "code",
+                                           "range":  true
+                                       },
+                                       {
+                                           "legendFormat":  "Pool size",
+                                           "datasource":  {
+                                                              "type":  "prometheus",
+                                                              "uid":  "${DS_PROMETHEUS}"
+                                                          },
+                                           "refId":  "C",
+                                           "expr":  "review_executor_pool_size{job=\"review-parser\"}",
+                                           "instant":  false,
+                                           "editorMode":  "code",
+                                           "range":  true
+                                       }
+                                   ],
+                       "title":  "Executor Metrics",
+                       "gridPos":  {
+                                       "y":  24,
+                                       "w":  12,
+                                       "h":  8,
+                                       "x":  0
+                                   }
+                   },
+                   {
+                       "options":  {
+                                       "legend":  {
+                                                      "placement":  "bottom",
+                                                      "showLegend":  true,
+                                                      "calcs":  [
+
+                                                                ],
+                                                      "displayMode":  "list"
+                                                  },
+                                       "tooltip":  {
+                                                       "sort":  "none",
+                                                       "mode":  "multi"
+                                                   }
+                                   },
+                       "id":  8,
+                       "type":  "timeseries",
+                       "description":  "Heap memory used, committed and maximum capacity.",
+                       "datasource":  {
+                                          "type":  "prometheus",
+                                          "uid":  "${DS_PROMETHEUS}"
+                                      },
+                       "fieldConfig":  {
+                                           "defaults":  {
+                                                            "custom":  {
+                                                                           "spanNulls":  false,
+                                                                           "lineWidth":  2,
+                                                                           "showPoints":  "auto",
+                                                                           "drawStyle":  "line",
+                                                                           "fillOpacity":  10
+                                                                       },
+                                                            "min":  0,
+                                                            "unit":  "bytes"
+                                                        },
+                                           "overrides":  [
+
+                                                         ]
+                                       },
+                       "targets":  [
+                                       {
+                                           "legendFormat":  "Used",
+                                           "datasource":  {
+                                                              "type":  "prometheus",
+                                                              "uid":  "${DS_PROMETHEUS}"
+                                                          },
+                                           "refId":  "A",
+                                           "expr":  "sum(jvm_memory_used_bytes{job=\"review-parser\",area=\"heap\"})",
+                                           "instant":  false,
+                                           "editorMode":  "code",
+                                           "range":  true
+                                       },
+                                       {
+                                           "legendFormat":  "Committed",
+                                           "datasource":  {
+                                                              "type":  "prometheus",
+                                                              "uid":  "${DS_PROMETHEUS}"
+                                                          },
+                                           "refId":  "B",
+                                           "expr":  "sum(jvm_memory_committed_bytes{job=\"review-parser\",area=\"heap\"})",
+                                           "instant":  false,
+                                           "editorMode":  "code",
+                                           "range":  true
+                                       },
+                                       {
+                                           "legendFormat":  "Max",
+                                           "datasource":  {
+                                                              "type":  "prometheus",
+                                                              "uid":  "${DS_PROMETHEUS}"
+                                                          },
+                                           "refId":  "C",
+                                           "expr":  "sum(jvm_memory_max_bytes{job=\"review-parser\",area=\"heap\"} \u003e= 0)",
+                                           "instant":  false,
+                                           "editorMode":  "code",
+                                           "range":  true
+                                       }
+                                   ],
+                       "title":  "JVM Heap Memory",
+                       "gridPos":  {
+                                       "y":  24,
+                                       "w":  12,
+                                       "h":  8,
+                                       "x":  12
+                                   }
+                   },
+                   {
+                       "options":  {
+                                       "legend":  {
+                                                      "placement":  "bottom",
+                                                      "showLegend":  true,
+                                                      "calcs":  [
+
+                                                                ],
+                                                      "displayMode":  "list"
+                                                  },
+                                       "tooltip":  {
+                                                       "sort":  "none",
+                                                       "mode":  "multi"
+                                                   }
+                                   },
+                       "id":  9,
+                       "type":  "timeseries",
+                       "description":  "Average GC pause duration and GC events per second.",
+                       "datasource":  {
+                                          "type":  "prometheus",
+                                          "uid":  "${DS_PROMETHEUS}"
+                                      },
+                       "fieldConfig":  {
+                                           "defaults":  {
+                                                            "custom":  {
+                                                                           "spanNulls":  false,
+                                                                           "lineWidth":  2,
+                                                                           "showPoints":  "auto",
+                                                                           "drawStyle":  "line",
+                                                                           "fillOpacity":  10
+                                                                       },
+                                                            "min":  0,
+                                                            "unit":  "ms"
+                                                        },
+                                           "overrides":  [
+                                                             {
+                                                                 "properties":  [
+                                                                                    {
+                                                                                        "id":  "unit",
+                                                                                        "value":  "hertz"
+                                                                                    },
+                                                                                    {
+                                                                                        "id":  "custom.axisPlacement",
+                                                                                        "value":  "right"
+                                                                                    }
+                                                                                ],
+                                                                 "matcher":  {
+                                                                                 "id":  "byName",
+                                                                                 "options":  "GC events/s"
+                                                                             }
+                                                             }
+                                                         ]
+                                       },
+                       "targets":  [
+                                       {
+                                           "legendFormat":  "Average pause",
+                                           "datasource":  {
+                                                              "type":  "prometheus",
+                                                              "uid":  "${DS_PROMETHEUS}"
+                                                          },
+                                           "refId":  "A",
+                                           "expr":  "1000 * (sum(rate(jvm_gc_pause_seconds_sum{job=\"review-parser\"}[1m])) / sum(rate(jvm_gc_pause_seconds_count{job=\"review-parser\"}[1m])))",
+                                           "instant":  false,
+                                           "editorMode":  "code",
+                                           "range":  true
+                                       },
+                                       {
+                                           "legendFormat":  "GC events/s",
+                                           "datasource":  {
+                                                              "type":  "prometheus",
+                                                              "uid":  "${DS_PROMETHEUS}"
+                                                          },
+                                           "refId":  "B",
+                                           "expr":  "sum(rate(jvm_gc_pause_seconds_count{job=\"review-parser\"}[1m]))",
+                                           "instant":  false,
+                                           "editorMode":  "code",
+                                           "range":  true
+                                       }
+                                   ],
+                       "title":  "GC Metrics",
+                       "gridPos":  {
+                                       "y":  32,
+                                       "w":  12,
+                                       "h":  8,
+                                       "x":  0
+                                   }
+                   },
+                   {
+                       "options":  {
+                                       "legend":  {
+                                                      "placement":  "bottom",
+                                                      "showLegend":  true,
+                                                      "calcs":  [
+
+                                                                ],
+                                                      "displayMode":  "list"
+                                                  },
+                                       "tooltip":  {
+                                                       "sort":  "none",
+                                                       "mode":  "multi"
+                                                   }
+                                   },
+                       "id":  10,
+                       "type":  "timeseries",
+                       "description":  "Application HTTP throughput, average request duration and HTTP 4xx/5xx errors per second.",
+                       "datasource":  {
+                                          "type":  "prometheus",
+                                          "uid":  "${DS_PROMETHEUS}"
+                                      },
+                       "fieldConfig":  {
+                                           "defaults":  {
+                                                            "custom":  {
+                                                                           "spanNulls":  false,
+                                                                           "lineWidth":  2,
+                                                                           "showPoints":  "auto",
+                                                                           "drawStyle":  "line",
+                                                                           "fillOpacity":  10
+                                                                       },
+                                                            "min":  0,
+                                                            "unit":  "reqps"
+                                                        },
+                                           "overrides":  [
+                                                             {
+                                                                 "properties":  [
+                                                                                    {
+                                                                                        "id":  "unit",
+                                                                                        "value":  "ms"
+                                                                                    },
+                                                                                    {
+                                                                                        "id":  "custom.axisPlacement",
+                                                                                        "value":  "right"
+                                                                                    }
+                                                                                ],
+                                                                 "matcher":  {
+                                                                                 "id":  "byName",
+                                                                                 "options":  "Average latency"
+                                                                             }
+                                                             }
+                                                         ]
+                                       },
+                       "targets":  [
+                                       {
+                                           "legendFormat":  "Requests/s",
+                                           "datasource":  {
+                                                              "type":  "prometheus",
+                                                              "uid":  "${DS_PROMETHEUS}"
+                                                          },
+                                           "refId":  "A",
+                                           "expr":  "sum(rate(http_server_requests_seconds_count{job=\"review-parser\",uri!~\"/actuator.*\"}[1m]))",
+                                           "instant":  false,
+                                           "editorMode":  "code",
+                                           "range":  true
+                                       },
+                                       {
+                                           "legendFormat":  "Average latency",
+                                           "datasource":  {
+                                                              "type":  "prometheus",
+                                                              "uid":  "${DS_PROMETHEUS}"
+                                                          },
+                                           "refId":  "B",
+                                           "expr":  "1000 * (sum(rate(http_server_requests_seconds_sum{job=\"review-parser\",uri!~\"/actuator.*\"}[1m])) / sum(rate(http_server_requests_seconds_count{job=\"review-parser\",uri!~\"/actuator.*\"}[1m])))",
+                                           "instant":  false,
+                                           "editorMode":  "code",
+                                           "range":  true
+                                       },
+                                       {
+                                           "refId":  "C",
+                                           "expr":  "sum(rate(http_server_requests_seconds_count{job=\"review-parser\",uri!~\"/actuator.*\",status=~\"4..|5..\"}[1m])) or (0 * sum(rate(http_server_requests_seconds_count{job=\"review-parser\",uri!~\"/actuator.*\"}[1m])))",
+                                           "legendFormat":  "Errors/s",
+                                           "datasource":  {
+                                                              "type":  "prometheus",
+                                                              "uid":  "${DS_PROMETHEUS}"
+                                                          },
+                                           "editorMode":  "code",
+                                           "range":  true,
+                                           "instant":  false
+                                       }
+                                   ],
+                       "title":  "HTTP Requests",
+                       "gridPos":  {
+                                       "y":  32,
+                                       "w":  12,
+                                       "h":  8,
+                                       "x":  12
+                                   }
+                   }
+               ]
+}

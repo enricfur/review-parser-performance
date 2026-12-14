@@ -1,8 +1,10 @@
 package ru.student.reviewparser.source;
 
+import io.micrometer.core.instrument.Timer;
 import jakarta.annotation.PreDestroy;
 import ru.student.reviewparser.collector.ReviewCollector;
 import ru.student.reviewparser.collector.ReviewStorage;
+import ru.student.reviewparser.metrics.ParserMetrics;
 import ru.student.reviewparser.model.ParsedReview;
 
 import java.io.IOException;
@@ -30,6 +32,8 @@ public class SourceService {
     private final SourceRegistry registry;
     private final ReviewCollector collector;
     private final ReviewStorage reviewStorage;
+    private final ParserMetrics metrics;
+
     private final ThreadPoolExecutor executor;
     private final ScheduledExecutorService scheduler;
     private final ExecutorStatusLogger statusLogger;
@@ -63,9 +67,26 @@ public class SourceService {
             long scheduleIntervalSeconds,
             ReviewStorage reviewStorage
     ) {
+        this(
+                registry,
+                collector,
+                scheduleIntervalSeconds,
+                reviewStorage,
+                null
+        );
+    }
+
+    public SourceService(
+            SourceRegistry registry,
+            ReviewCollector collector,
+            long scheduleIntervalSeconds,
+            ReviewStorage reviewStorage,
+            ParserMetrics metrics
+    ) {
         this.registry = Objects.requireNonNull(registry);
         this.collector = Objects.requireNonNull(collector);
         this.reviewStorage = reviewStorage;
+        this.metrics = metrics;
 
         if (scheduleIntervalSeconds < 0) {
             throw new IllegalArgumentException(
@@ -110,6 +131,10 @@ public class SourceService {
         );
 
         this.executor.allowCoreThreadTimeOut(true);
+
+        if (metrics != null) {
+            metrics.bindExecutor(executor);
+        }
 
         if (scheduleIntervalSeconds > 0) {
             this.scheduler =
@@ -201,14 +226,7 @@ public class SourceService {
         }
 
         try {
-            collectAndStore(source);
-
-            synchronized (this) {
-                collectionStatuses.put(
-                        source.id(),
-                        closed ? "FAILED" : "COMPLETED"
-                );
-            }
+            executeCollection(source);
 
         } catch (IOException | InterruptedException exception) {
             markFailed(source.id());
@@ -251,14 +269,7 @@ public class SourceService {
                 }
 
                 try {
-                    collectAndStore(source);
-
-                    synchronized (this) {
-                        collectionStatuses.put(
-                                source.id(),
-                                closed ? "FAILED" : "COMPLETED"
-                        );
-                    }
+                    executeCollection(source);
 
                 } catch (IOException exception) {
                     LOGGER.log(
@@ -298,6 +309,34 @@ public class SourceService {
 
         return "QUEUED".equals(status)
                 || "RUNNING".equals(status);
+    }
+
+    private void executeCollection(
+            SourceRegistry.Source source
+    ) throws IOException, InterruptedException {
+
+        Timer.Sample sample =
+                metrics == null ? null : metrics.startCollection();
+
+        boolean successful = false;
+
+        try {
+            collectAndStore(source);
+
+            synchronized (this) {
+                successful = !closed;
+
+                collectionStatuses.put(
+                        source.id(),
+                        successful ? "COMPLETED" : "FAILED"
+                );
+            }
+
+        } finally {
+            if (metrics != null) {
+                metrics.finishCollection(sample, successful);
+            }
+        }
     }
 
     private void collectAndStore(
