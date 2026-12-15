@@ -1,0 +1,72 @@
+{
+  "feed": {
+    "entry": [
+      {
+        "id": {
+          "label": "instagram-review-001"
+        },
+        "author": {
+          "name": {
+            "label": "Test Author 4"
+          }
+        },
+        "title": {
+          "label": "Удобный интерфейс"
+        },
+        "content": {
+          "label": "Удобно просматривать фотографии и публикации."
+        },
+        "im:rating": {
+          "label": "5"
+        },
+        "updated": {
+          "label": "2026-12-04T10:00:00+03:00"
+        }
+      },
+      {
+        "id": {
+          "label": "instagram-review-002"
+        },
+        "author": {
+          "name": {
+            "label": "Test Author 5"
+          }
+        },
+        "title": {
+          "label": "Проблемы с загрузкой"
+        },
+        "content": {
+          "label": "Иногда фотографии загружаются слишком долго."
+        },
+        "im:rating": {
+          "label": "2"
+        },
+        "updated": {
+          "label": "2026-12-05T11:00:00+03:00"
+        }
+      },
+      {
+        "id": {
+          "label": "instagram-review-003"
+        },
+        "author": {
+          "name": {
+            "label": "Test Author 6"
+          }
+        },
+        "title": {
+          "label": "Хорошее приложение"
+        },
+        "content": {
+          "label": "Основные функции работают корректно."
+        },
+        "im:rating": {
+          "label": "4"
+        },
+        "updated": {
+          "label": "2026-12-06T12:00:00+03:00"
+        }
+      }
+    ]
+  }
+}

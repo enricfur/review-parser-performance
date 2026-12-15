@@ -1,0 +1,72 @@
+{
+  "feed": {
+    "entry": [
+      {
+        "id": {
+          "label": "telegram-review-001"
+        },
+        "author": {
+          "name": {
+            "label": "Test Author 1"
+          }
+        },
+        "title": {
+          "label": "Удобное приложение"
+        },
+        "content": {
+          "label": "Приложение работает стабильно. Сообщения отправляются быстро."
+        },
+        "im:rating": {
+          "label": "5"
+        },
+        "updated": {
+          "label": "2026-12-01T10:00:00+03:00"
+        }
+      },
+      {
+        "id": {
+          "label": "telegram-review-002"
+        },
+        "author": {
+          "name": {
+            "label": "Test Author 2"
+          }
+        },
+        "title": {
+          "label": "Есть недостатки"
+        },
+        "content": {
+          "label": "Иногда возникают задержки при загрузке фотографий."
+        },
+        "im:rating": {
+          "label": "3"
+        },
+        "updated": {
+          "label": "2026-12-02T11:00:00+03:00"
+        }
+      },
+      {
+        "id": {
+          "label": "telegram-review-003"
+        },
+        "author": {
+          "name": {
+            "label": "Test Author 3"
+          }
+        },
+        "title": {
+          "label": "Хороший мессенджер"
+        },
+        "content": {
+          "label": "Удобный интерфейс и понятные настройки приложения."
+        },
+        "im:rating": {
+          "label": "4"
+        },
+        "updated": {
+          "label": "2026-12-03T12:00:00+03:00"
+        }
+      }
+    ]
+  }
+}
