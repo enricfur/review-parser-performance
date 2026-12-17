@@ -8,8 +8,6 @@ import ru.student.reviewparser.metrics.ParserMetrics;
 import ru.student.reviewparser.model.ParsedReview;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -31,15 +29,12 @@ public class SourceService {
 
     private final SourceRegistry registry;
     private final ReviewCollector collector;
-    private final ReviewStorage reviewStorage;
+    private final ReviewSnapshotStore reviewSnapshots;
     private final ParserMetrics metrics;
 
     private final ThreadPoolExecutor executor;
     private final ScheduledExecutorService scheduler;
     private final ExecutorStatusLogger statusLogger;
-
-    private final Map<Long, List<ParsedReview>> reviewsBySource =
-            new LinkedHashMap<>();
 
     private final Map<Long, String> collectionStatuses =
             new LinkedHashMap<>();
@@ -85,7 +80,6 @@ public class SourceService {
     ) {
         this.registry = Objects.requireNonNull(registry);
         this.collector = Objects.requireNonNull(collector);
-        this.reviewStorage = reviewStorage;
         this.metrics = metrics;
 
         if (scheduleIntervalSeconds < 0) {
@@ -94,26 +88,8 @@ public class SourceService {
             );
         }
 
-        if (reviewStorage != null) {
-            try {
-                Map<Long, List<ParsedReview>> restored =
-                        reviewStorage.load();
-
-                for (Map.Entry<Long, List<ParsedReview>> entry
-                        : restored.entrySet()) {
-                    reviewsBySource.put(
-                            entry.getKey(),
-                            List.copyOf(entry.getValue())
-                    );
-                }
-
-            } catch (IOException exception) {
-                throw new UncheckedIOException(
-                        "Could not load saved reviews",
-                        exception
-                );
-            }
-        }
+        this.reviewSnapshots =
+                new ReviewSnapshotStore(reviewStorage);
 
         AtomicInteger threadNumber = new AtomicInteger();
 
@@ -356,16 +332,7 @@ public class SourceService {
                 return;
             }
 
-            if (reviewStorage != null) {
-                Map<Long, List<ParsedReview>> updated =
-                        new LinkedHashMap<>(reviewsBySource);
-
-                updated.put(source.id(), snapshot);
-
-                reviewStorage.save(updated);
-            }
-
-            reviewsBySource.put(source.id(), snapshot);
+            reviewSnapshots.replace(source.id(), snapshot);
         }
     }
 
@@ -388,13 +355,7 @@ public class SourceService {
     }
 
     public synchronized List<ParsedReview> findAllReviews() {
-        List<ParsedReview> result = new ArrayList<>();
-
-        for (List<ParsedReview> reviews : reviewsBySource.values()) {
-            result.addAll(reviews);
-        }
-
-        return List.copyOf(result);
+        return reviewSnapshots.findAll();
     }
 
     public synchronized List<ParsedReview> findReviewsBySource(
@@ -406,10 +367,7 @@ public class SourceService {
             );
         }
 
-        return reviewsBySource.getOrDefault(
-                sourceId,
-                List.of()
-        );
+        return reviewSnapshots.findBySource(sourceId);
     }
 
     @PreDestroy
