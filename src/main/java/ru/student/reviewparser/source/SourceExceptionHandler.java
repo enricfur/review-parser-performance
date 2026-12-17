@@ -8,10 +8,17 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import java.io.IOException;
 import java.util.Map;
+import java.util.StringJoiner;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.logging.Logger;
 
 @RestControllerAdvice
 public class SourceExceptionHandler {
+
+    private static final Logger LOGGER =
+            Logger.getLogger(SourceExceptionHandler.class.getName());
+
+    private static final int MAX_LOGGED_CAUSES = 8;
 
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, String>> handleInvalidInput(
@@ -41,6 +48,11 @@ public class SourceExceptionHandler {
     public ResponseEntity<Map<String, String>> handleLoadingError(
             IOException exception
     ) {
+        LOGGER.warning(
+                "Source loading failed. Cause chain: "
+                        + diagnosticCauseChain(exception)
+        );
+
         return ResponseEntity
                 .status(HttpStatus.BAD_GATEWAY)
                 .body(Map.of(
@@ -73,6 +85,41 @@ public class SourceExceptionHandler {
                         "error", "COLLECTION_UNAVAILABLE",
                         "message", "Collection service is busy or unavailable"
                 ));
+    }
+
+    private static String diagnosticCauseChain(Throwable exception) {
+        StringJoiner causes = new StringJoiner(" -> ");
+
+        Throwable current = exception;
+        int depth = 0;
+
+        while (current != null && depth < MAX_LOGGED_CAUSES) {
+            String description = current.getClass().getName();
+
+            StackTraceElement[] frames = current.getStackTrace();
+
+            if (frames.length > 0) {
+                StackTraceElement frame = frames[0];
+
+                description += " at "
+                        + frame.getClassName()
+                        + "."
+                        + frame.getMethodName()
+                        + ":"
+                        + frame.getLineNumber();
+            }
+
+            causes.add(description);
+
+            current = current.getCause();
+            depth++;
+        }
+
+        if (current != null) {
+            causes.add("...");
+        }
+
+        return causes.toString();
     }
 
     private static String safeMessage(Exception exception) {
