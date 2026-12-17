@@ -78,6 +78,24 @@ public class SourceService {
             ReviewStorage reviewStorage,
             ParserMetrics metrics
     ) {
+        this(
+                registry,
+                collector,
+                scheduleIntervalSeconds,
+                reviewStorage,
+                metrics,
+                ExecutorStatusLogger.DEFAULT_INTERVAL_SECONDS
+        );
+    }
+
+    public SourceService(
+            SourceRegistry registry,
+            ReviewCollector collector,
+            long scheduleIntervalSeconds,
+            ReviewStorage reviewStorage,
+            ParserMetrics metrics,
+            long statusLogIntervalSeconds
+    ) {
         this.registry = Objects.requireNonNull(registry);
         this.collector = Objects.requireNonNull(collector);
         this.metrics = metrics;
@@ -108,6 +126,11 @@ public class SourceService {
 
         this.executor.allowCoreThreadTimeOut(true);
 
+        this.statusLogger = new ExecutorStatusLogger(
+                executor,
+                statusLogIntervalSeconds
+        );
+
         if (metrics != null) {
             metrics.bindExecutor(executor);
         }
@@ -131,7 +154,6 @@ public class SourceService {
             this.scheduler = null;
         }
 
-        this.statusLogger = new ExecutorStatusLogger(executor);
         this.statusLogger.start();
     }
 

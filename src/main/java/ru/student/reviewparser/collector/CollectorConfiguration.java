@@ -152,14 +152,17 @@ public class CollectorConfiguration {
             ReviewStorage reviewStorage,
             ParserMetrics metrics,
             @Value("${review.collection.schedule-interval-seconds:60}")
-            long scheduleIntervalSeconds
+            long scheduleIntervalSeconds,
+            @Value("${review.executor.status-log-interval-seconds:30}")
+            long statusLogIntervalSeconds
     ) {
         return new SourceService(
                 registry,
                 collector,
                 scheduleIntervalSeconds,
                 reviewStorage,
-                metrics
+                metrics,
+                statusLogIntervalSeconds
         );
     }
 }
