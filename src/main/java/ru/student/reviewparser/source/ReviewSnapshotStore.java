@@ -6,24 +6,28 @@ import ru.student.reviewparser.model.ParsedReview;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
- * Manages review snapshots and their persistence.
+ * Manages immutable review snapshots and their persistence.
  *
- * Access must be synchronized by the owning SourceService.
+ * Writes must be serialized by the owning SourceService.
+ * Reads can safely access the published snapshot independently.
  */
 final class ReviewSnapshotStore {
 
     private final ReviewStorage storage;
 
-    private final Map<Long, List<ParsedReview>> reviewsBySource =
-            new LinkedHashMap<>();
+    private volatile Map<Long, List<ParsedReview>> reviewsBySource;
 
     ReviewSnapshotStore(ReviewStorage storage) {
         this.storage = storage;
+
+        Map<Long, List<ParsedReview>> initial =
+                new LinkedHashMap<>();
 
         if (storage != null) {
             try {
@@ -33,7 +37,7 @@ final class ReviewSnapshotStore {
                 for (Map.Entry<Long, List<ParsedReview>> entry
                         : restored.entrySet()) {
 
-                    reviewsBySource.put(
+                    initial.put(
                             entry.getKey(),
                             List.copyOf(entry.getValue())
                     );
@@ -46,33 +50,45 @@ final class ReviewSnapshotStore {
                 );
             }
         }
+
+        this.reviewsBySource =
+                Collections.unmodifiableMap(initial);
     }
 
     /**
-     * Replaces a source snapshot after successful persistence.
-     * The supplied snapshot must be immutable.
+     * Publishes a new snapshot only after successful persistence.
+     * The supplied list must be immutable.
      */
     void replace(
             long sourceId,
             List<ParsedReview> snapshot
     ) throws IOException {
 
+        Map<Long, List<ParsedReview>> updated =
+                new LinkedHashMap<>(reviewsBySource);
+
+        updated.put(sourceId, snapshot);
+
+        Map<Long, List<ParsedReview>> nextSnapshot =
+                Collections.unmodifiableMap(updated);
+
         if (storage != null) {
-            Map<Long, List<ParsedReview>> updated =
-                    new LinkedHashMap<>(reviewsBySource);
-
-            updated.put(sourceId, snapshot);
-
-            storage.saveUpdatedSource(sourceId, updated);
+            storage.saveUpdatedSource(
+                    sourceId,
+                    nextSnapshot
+            );
         }
 
-        reviewsBySource.put(sourceId, snapshot);
+        reviewsBySource = nextSnapshot;
     }
 
     List<ParsedReview> findAll() {
+        Map<Long, List<ParsedReview>> current =
+                reviewsBySource;
+
         List<ParsedReview> result = new ArrayList<>();
 
-        for (List<ParsedReview> reviews : reviewsBySource.values()) {
+        for (List<ParsedReview> reviews : current.values()) {
             result.addAll(reviews);
         }
 

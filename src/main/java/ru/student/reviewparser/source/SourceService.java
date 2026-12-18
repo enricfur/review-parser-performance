@@ -36,6 +36,9 @@ public class SourceService {
     private final ScheduledExecutorService scheduler;
     private final ExecutorStatusLogger statusLogger;
 
+    private final Object stateLock = new Object();
+    private final Object persistenceLock = new Object();
+
     private final Map<Long, String> collectionStatuses =
             new LinkedHashMap<>();
 
@@ -160,7 +163,7 @@ public class SourceService {
     private void runScheduledCollections() {
         try {
             for (SourceRegistry.Source source : registry.findAll()) {
-                synchronized (this) {
+                synchronized (stateLock) {
                     if (closed) {
                         return;
                     }
@@ -206,7 +209,7 @@ public class SourceService {
 
         SourceRegistry.Source source = registry.register(url);
 
-        synchronized (this) {
+        synchronized (stateLock) {
             if (closed) {
                 throw new RejectedExecutionException(
                         "Collection service is shutting down"
@@ -243,7 +246,7 @@ public class SourceService {
     ) {
         SourceRegistry.Source source = registry.register(url);
 
-        synchronized (this) {
+        synchronized (stateLock) {
             if (closed) {
                 throw new RejectedExecutionException(
                         "Collection service is shutting down"
@@ -257,7 +260,7 @@ public class SourceService {
             collectionStatuses.put(source.id(), "QUEUED");
 
             Runnable task = () -> {
-                synchronized (this) {
+                synchronized (stateLock) {
                     if (closed) {
                         collectionStatuses.put(source.id(), "FAILED");
                         return;
@@ -302,6 +305,9 @@ public class SourceService {
         return source;
     }
 
+    /**
+     * Must be called while holding stateLock.
+     */
     private boolean isCollectionActive(long sourceId) {
         String status = collectionStatuses.get(sourceId);
 
@@ -321,7 +327,7 @@ public class SourceService {
         try {
             collectAndStore(source);
 
-            synchronized (this) {
+            synchronized (stateLock) {
                 successful = !closed;
 
                 collectionStatuses.put(
@@ -349,38 +355,44 @@ public class SourceService {
 
         List<ParsedReview> snapshot = List.copyOf(reviews);
 
-        synchronized (this) {
-            if (closed) {
-                return;
+        synchronized (persistenceLock) {
+            synchronized (stateLock) {
+                if (closed) {
+                    return;
+                }
             }
 
             reviewSnapshots.replace(source.id(), snapshot);
         }
     }
 
-    private synchronized void markFailed(long sourceId) {
-        collectionStatuses.put(sourceId, "FAILED");
+    private void markFailed(long sourceId) {
+        synchronized (stateLock) {
+            collectionStatuses.put(sourceId, "FAILED");
+        }
     }
 
-    public synchronized String findCollectionStatus(long sourceId) {
+    public String findCollectionStatus(long sourceId) {
         if (registry.findById(sourceId) == null) {
             throw new IllegalArgumentException(
                     "Unknown source ID: " + sourceId
             );
         }
 
-        return collectionStatuses.get(sourceId);
+        synchronized (stateLock) {
+            return collectionStatuses.get(sourceId);
+        }
     }
 
     public List<SourceRegistry.Source> findAllSources() {
         return registry.findAll();
     }
 
-    public synchronized List<ParsedReview> findAllReviews() {
+    public List<ParsedReview> findAllReviews() {
         return reviewSnapshots.findAll();
     }
 
-    public synchronized List<ParsedReview> findReviewsBySource(
+    public List<ParsedReview> findReviewsBySource(
             long sourceId
     ) {
         if (registry.findById(sourceId) == null) {
@@ -394,30 +406,33 @@ public class SourceService {
 
     @PreDestroy
     public void close() {
-        synchronized (this) {
-            if (closed) {
-                return;
+        // Always acquire persistenceLock before stateLock
+        // when both locks are required.
+        synchronized (persistenceLock) {
+            synchronized (stateLock) {
+                if (closed) {
+                    return;
+                }
+
+                closed = true;
+
+                statusLogger.close();
+
+                if (scheduler != null) {
+                    scheduler.shutdownNow();
+                }
+
+                executor.shutdownNow();
+
+                collectionStatuses.replaceAll((id, status) ->
+                        "QUEUED".equals(status) || "RUNNING".equals(status)
+                                ? "FAILED"
+                                : status
+                );
             }
-
-            closed = true;
-
-            statusLogger.close();
-
-            if (scheduler != null) {
-                scheduler.shutdownNow();
-            }
-
-            executor.shutdownNow();
-
-            collectionStatuses.replaceAll((id, status) ->
-                    "QUEUED".equals(status) || "RUNNING".equals(status)
-                            ? "FAILED"
-                            : status
-            );
         }
 
-        // Wait outside the synchronized block so workers
-        // can acquire the service lock while finishing.
+        // Wait outside both locks so workers can finish.
         try {
             if (scheduler != null
                     && !scheduler.awaitTermination(
