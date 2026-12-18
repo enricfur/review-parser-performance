@@ -7,7 +7,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.annotation.EnableTransactionManagement;
 import ru.student.reviewparser.metrics.ParserMetrics;
 import ru.student.reviewparser.parser.AppleFeedParser;
 import ru.student.reviewparser.parser.DostupnoePravoReviewParser;
@@ -21,6 +21,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 
 @Configuration(proxyBeanMethods = false)
+@EnableTransactionManagement
 public class CollectorConfiguration {
 
     @Bean
@@ -112,13 +113,9 @@ public class CollectorConfiguration {
             havingValue = "h2"
     )
     public SourceStorage sourceH2Storage(
-            JdbcTemplate jdbcTemplate,
-            TransactionTemplate transactionTemplate
+            JdbcTemplate jdbcTemplate
     ) {
-        return new SourceH2Storage(
-                jdbcTemplate,
-                transactionTemplate
-        );
+        return new SourceH2Storage(jdbcTemplate);
     }
 
     @Bean
@@ -128,12 +125,10 @@ public class CollectorConfiguration {
     )
     public ReviewStorage reviewH2Storage(
             JdbcTemplate jdbcTemplate,
-            TransactionTemplate transactionTemplate,
             ParserMetrics metrics
     ) {
         return new ReviewH2Storage(
                 jdbcTemplate,
-                transactionTemplate,
                 metrics
         );
     }

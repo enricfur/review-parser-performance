@@ -1,20 +1,21 @@
-
 package ru.student.reviewparser.collector;
 
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabase;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import ru.student.reviewparser.H2StorageTestContext;
 import ru.student.reviewparser.metrics.ParserMetrics;
 import ru.student.reviewparser.model.ParsedReview;
-import ru.student.reviewparser.source.SourceH2Storage;
 import ru.student.reviewparser.source.SourceRegistry;
+import ru.student.reviewparser.source.SourceStorage;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -35,13 +36,15 @@ class ReviewH2StorageMetricsTest {
 
     private EmbeddedDatabase database;
 
+    private AnnotationConfigApplicationContext context;
+
     private JdbcTemplate jdbcTemplate;
 
     private TransactionTemplate transactionTemplate;
 
     private SimpleMeterRegistry registry;
 
-    private ReviewH2Storage storage;
+    private ReviewStorage storage;
 
     @BeforeEach
     void setUp() throws IOException {
@@ -53,24 +56,20 @@ class ReviewH2StorageMetricsTest {
 
         jdbcTemplate = new JdbcTemplate(database);
 
-        transactionTemplate = new TransactionTemplate(
-                new DataSourceTransactionManager(database)
-        );
-
         registry = new SimpleMeterRegistry();
 
         ParserMetrics metrics = new ParserMetrics(registry);
 
-        SourceH2Storage sourceStorage = new SourceH2Storage(
-                jdbcTemplate,
-                transactionTemplate
+        context = H2StorageTestContext.create(database, metrics);
+
+        transactionTemplate = new TransactionTemplate(
+                context.getBean(PlatformTransactionManager.class)
         );
 
-        storage = new ReviewH2Storage(
-                jdbcTemplate,
-                transactionTemplate,
-                metrics
-        );
+        SourceStorage sourceStorage =
+                context.getBean(SourceStorage.class);
+
+        storage = context.getBean(ReviewStorage.class);
 
         sourceStorage.save(
                 List.of(
@@ -85,12 +84,18 @@ class ReviewH2StorageMetricsTest {
     @AfterEach
     void tearDown() {
         try {
-            if (registry != null) {
-                registry.close();
+            if (context != null) {
+                context.close();
             }
         } finally {
-            if (database != null) {
-                database.shutdown();
+            try {
+                if (registry != null) {
+                    registry.close();
+                }
+            } finally {
+                if (database != null) {
+                    database.shutdown();
+                }
             }
         }
     }
@@ -142,6 +147,55 @@ class ReviewH2StorageMetricsTest {
     }
 
     @Test
+    void countsOnlyUpdatedSourceRows()
+            throws IOException {
+
+        long otherSourceId = 2L;
+
+        SourceStorage sourceStorage =
+                context.getBean(SourceStorage.class);
+
+        sourceStorage.save(
+                List.of(
+                        new SourceRegistry.Source(
+                                otherSourceId,
+                                "https://apps.apple.com/ru/app/other/id987654321"
+                        )
+                )
+        );
+
+        List<ParsedReview> firstSource = List.of(
+                review("review-1"),
+                review("review-2")
+        );
+
+        List<ParsedReview> otherSource = List.of(
+                review("other-review")
+        );
+
+        Map<Long, List<ParsedReview>> snapshots = Map.of(
+                SOURCE_ID, firstSource,
+                otherSourceId, otherSource
+        );
+
+        storage.save(snapshots);
+
+        assertEquals(3.0, recordsWritten());
+        assertEquals(3L, storedRowCount());
+
+        storage.saveUpdatedSource(SOURCE_ID, snapshots);
+
+        assertEquals(
+                5.0,
+                recordsWritten(),
+                "Only the updated source must be written again"
+        );
+
+        assertEquals(3L, storedRowCount());
+        assertEquals(snapshots, storage.load());
+    }
+
+    @Test
     void doesNotCountRowsFromFailedTransaction()
             throws IOException {
 
@@ -157,7 +211,8 @@ class ReviewH2StorageMetricsTest {
 
         assertThrows(
                 IOException.class,
-                () -> storage.save(
+                () -> storage.saveUpdatedSource(
+                        SOURCE_ID,
                         Map.of(
                                 SOURCE_ID,
                                 List.of(duplicate, duplicate)

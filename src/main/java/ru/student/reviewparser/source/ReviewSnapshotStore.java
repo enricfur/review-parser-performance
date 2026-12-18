@@ -1,4 +1,3 @@
-
 package ru.student.reviewparser.source;
 
 import ru.student.reviewparser.collector.ReviewStorage;
@@ -64,7 +63,7 @@ final class ReviewSnapshotStore {
 
             updated.put(sourceId, snapshot);
 
-            storage.save(updated);
+            storage.saveUpdatedSource(sourceId, updated);
         }
 
         reviewsBySource.put(sourceId, snapshot);
