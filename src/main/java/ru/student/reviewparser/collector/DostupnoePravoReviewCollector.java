@@ -1,4 +1,3 @@
-
 package ru.student.reviewparser.collector;
 
 import org.jsoup.Jsoup;
@@ -232,8 +231,8 @@ public class DostupnoePravoReviewCollector implements ReviewCollector {
                         reviewUrl
                 );
             } else {
-                review = parser.parseCard(
-                        card.outerHtml(),
+                review = parser.parseCardElement(
+                        card,
                         objectUri.toString()
                 );
             }
@@ -280,7 +279,6 @@ public class DostupnoePravoReviewCollector implements ReviewCollector {
                 nextUri.getRawQuery()
         )
                 || nextUri.getRawFragment() != null) {
-
             throw new IllegalArgumentException(
                     "Unsupported Dostupnoe Pravo next page URL"
             );

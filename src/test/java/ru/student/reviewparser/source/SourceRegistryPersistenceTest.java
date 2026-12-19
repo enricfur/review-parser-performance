@@ -52,9 +52,18 @@ class SourceRegistryPersistenceTest {
                 restoredRegistry.findAll()
         );
 
+        assertEquals(
+                first,
+                restoredRegistry.findById(first.id())
+        );
+
+        assertEquals(
+                second,
+                restoredRegistry.findById(second.id())
+        );
+
         SourceRegistry.Source existing =
                 restoredRegistry.register(firstUrl);
-
         assertEquals(first.id(), existing.id());
         assertEquals(2, restoredRegistry.findAll().size());
 
@@ -78,6 +87,11 @@ class SourceRegistryPersistenceTest {
         assertEquals(
                 List.of(first, second, third),
                 finalRegistry.findAll()
+        );
+
+        assertEquals(
+                third,
+                finalRegistry.findById(third.id())
         );
     }
 }

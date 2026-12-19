@@ -1,5 +1,7 @@
 package ru.student.reviewparser.parser;
 
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Element;
 import org.junit.jupiter.api.Test;
 import ru.student.reviewparser.model.ParsedReview;
 
@@ -32,8 +34,10 @@ class DostupnoePravoReviewParserTest {
 
     @Test
     void parsesCardWithoutIndividualReviewLink() {
+        String html = validCardHtml();
+
         ParsedReview review = parser.parseCard(
-                validCardHtml(),
+                html,
                 OBJECT_URL
         );
 
@@ -45,6 +49,18 @@ class DostupnoePravoReviewParserTest {
         );
         assertEquals(new BigDecimal("5"), review.rating());
         assertEquals(LocalDate.of(2026, 4, 21), review.publishedAt());
+
+        Element card = Jsoup.parse(html)
+                .selectFirst(".review-single[data-id]");
+
+        assertNotNull(card);
+
+        ParsedReview directReview = parser.parseCardElement(
+                card,
+                OBJECT_URL
+        );
+
+        assertEquals(review, directReview);
     }
 
     @Test

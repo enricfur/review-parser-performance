@@ -21,7 +21,7 @@ final class ReviewSnapshotStore {
 
     private final ReviewStorage storage;
 
-    private volatile Map<Long, List<ParsedReview>> reviewsBySource;
+    private volatile Snapshot currentSnapshot;
 
     ReviewSnapshotStore(ReviewStorage storage) {
         this.storage = storage;
@@ -51,8 +51,7 @@ final class ReviewSnapshotStore {
             }
         }
 
-        this.reviewsBySource =
-                Collections.unmodifiableMap(initial);
+        this.currentSnapshot = createSnapshot(initial);
     }
 
     /**
@@ -65,40 +64,51 @@ final class ReviewSnapshotStore {
     ) throws IOException {
 
         Map<Long, List<ParsedReview>> updated =
-                new LinkedHashMap<>(reviewsBySource);
+                new LinkedHashMap<>(
+                        currentSnapshot.reviewsBySource()
+                );
 
         updated.put(sourceId, snapshot);
 
-        Map<Long, List<ParsedReview>> nextSnapshot =
-                Collections.unmodifiableMap(updated);
+        Snapshot nextSnapshot = createSnapshot(updated);
 
         if (storage != null) {
             storage.saveUpdatedSource(
                     sourceId,
-                    nextSnapshot
+                    nextSnapshot.reviewsBySource()
             );
         }
 
-        reviewsBySource = nextSnapshot;
+        currentSnapshot = nextSnapshot;
     }
 
     List<ParsedReview> findAll() {
-        Map<Long, List<ParsedReview>> current =
-                reviewsBySource;
-
-        List<ParsedReview> result = new ArrayList<>();
-
-        for (List<ParsedReview> reviews : current.values()) {
-            result.addAll(reviews);
-        }
-
-        return List.copyOf(result);
+        return currentSnapshot.allReviews();
     }
 
     List<ParsedReview> findBySource(long sourceId) {
-        return reviewsBySource.getOrDefault(
-                sourceId,
-                List.of()
+        return currentSnapshot.reviewsBySource()
+                .getOrDefault(sourceId, List.of());
+    }
+
+    private static Snapshot createSnapshot(
+            Map<Long, List<ParsedReview>> reviewsBySource
+    ) {
+        List<ParsedReview> allReviews = new ArrayList<>();
+
+        for (List<ParsedReview> reviews : reviewsBySource.values()) {
+            allReviews.addAll(reviews);
+        }
+
+        return new Snapshot(
+                Collections.unmodifiableMap(reviewsBySource),
+                List.copyOf(allReviews)
         );
+    }
+
+    private record Snapshot(
+            Map<Long, List<ParsedReview>> reviewsBySource,
+            List<ParsedReview> allReviews
+    ) {
     }
 }
