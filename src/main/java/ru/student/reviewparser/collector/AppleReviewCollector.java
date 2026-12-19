@@ -59,6 +59,16 @@ public class AppleReviewCollector implements ReviewCollector {
             String objectUrl
     ) throws IOException, InterruptedException {
 
+        return CollectionStep.runSynchronously(
+                startCollection(sourceKey, objectUrl)
+        );
+    }
+
+    @Override
+    public CollectionStep startCollection(
+            String sourceKey,
+            String objectUrl
+    ) {
         if (sourceKey == null || sourceKey.isBlank()) {
             throw new IllegalArgumentException(
                     "Source key must not be blank"
@@ -94,53 +104,101 @@ public class AppleReviewCollector implements ReviewCollector {
         String feedSuffix =
                 "id=" + appId + "/sortby=mostrecent/json";
 
-        String normalizedAppUrl = appUri.toASCIIString();
-
-        Map<String, ParsedReview> uniqueReviews =
-                new LinkedHashMap<>();
-
-        for (int page = 1; page <= MAX_PAGES; page++) {
-            List<String> feedUrls;
-
-            if (page == 1) {
-                feedUrls = List.of(
-                        feedBase + feedSuffix,
-                        feedBase + "page=1/" + feedSuffix
-                );
-            } else {
-                feedUrls = List.of(
-                        feedBase + "page=" + page + "/"
-                                + feedSuffix
-                );
-            }
-
-            List<ParsedReview> pageReviews =
-                    loadReviews(feedUrls, normalizedAppUrl);
-
-            for (ParsedReview review : pageReviews) {
-                uniqueReviews.putIfAbsent(
-                        review.externalId(),
-                        review
-                );
-            }
-        }
-
-        return List.copyOf(uniqueReviews.values());
+        return new AppleCollection(
+                feedBase,
+                feedSuffix,
+                appUri.toASCIIString()
+        );
     }
 
-    private List<ParsedReview> loadReviews(
-            List<String> feedUrls,
-            String appUrl
-    ) throws IOException, InterruptedException {
+    private final class AppleCollection implements CollectionStep {
 
-        Exception lastFailure = null;
+        private final String feedBase;
+        private final String feedSuffix;
+        private final String appUrl;
 
-        for (int round = 0; round < MAX_ROUNDS; round++) {
-            if (round > 0) {
-                Thread.sleep(retryPause.toMillis());
+        private final Map<String, ParsedReview> uniqueReviews =
+                new LinkedHashMap<>();
+
+        private int page = 1;
+        private int round = 0;
+        private Exception lastFailure;
+
+        private AppleCollection(
+                String feedBase,
+                String feedSuffix,
+                String appUrl
+        ) {
+            this.feedBase = feedBase;
+            this.feedSuffix = feedSuffix;
+            this.appUrl = appUrl;
+        }
+
+        @Override
+        public CollectionStep.Result execute()
+                throws IOException, InterruptedException {
+
+            while (page <= MAX_PAGES) {
+                if (Thread.interrupted()) {
+                    throw new InterruptedException(
+                            "Apple collection interrupted"
+                    );
+                }
+
+                List<ParsedReview> pageReviews =
+                        loadCurrentRound();
+
+                if (pageReviews != null) {
+                    for (ParsedReview review : pageReviews) {
+                        uniqueReviews.putIfAbsent(
+                                review.externalId(),
+                                review
+                        );
+                    }
+
+                    page++;
+                    round = 0;
+                    lastFailure = null;
+
+                    continue;
+                }
+
+                round++;
+
+                if (round >= MAX_ROUNDS) {
+                    throw new IOException(
+                            "Apple feed returned no usable reviews after "
+                                    + MAX_ROUNDS
+                                    + " rounds",
+                            lastFailure
+                    );
+                }
+
+                long delayMillis = retryPause.toMillis();
+
+                if (delayMillis > 0) {
+                    return new CollectionStep.Deferred(
+                            delayMillis,
+                            this
+                    );
+                }
             }
 
-            for (String feedUrl : feedUrls) {
+            return new CollectionStep.Completed(
+                    List.copyOf(uniqueReviews.values())
+            );
+        }
+
+        private List<ParsedReview> loadCurrentRound()
+                throws InterruptedException {
+
+            for (String feedUrl : currentFeedUrls()) {
+                if (Thread.interrupted()) {
+                    throw new InterruptedException(
+                            "Apple collection interrupted"
+                    );
+                }
+
                 try {
                     List<ParsedReview> reviews =
                             parser.parse(
@@ -156,13 +214,22 @@ public class AppleReviewCollector implements ReviewCollector {
                     lastFailure = exception;
                 }
             }
+
+            return null;
         }
 
-        throw new IOException(
-                "Apple feed returned no usable reviews after "
-                        + MAX_ROUNDS
-                        + " rounds",
-                lastFailure
-        );
+        private List<String> currentFeedUrls() {
+            if (page == 1) {
+                return List.of(
+                        feedBase + feedSuffix,
+                        feedBase + "page=1/" + feedSuffix
+                );
+            }
+
+            return List.of(
+                    feedBase + "page=" + page + "/"
+                            + feedSuffix
+            );
+        }
     }
 }

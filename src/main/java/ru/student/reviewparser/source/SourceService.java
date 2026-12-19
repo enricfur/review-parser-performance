@@ -27,6 +27,12 @@ public class SourceService {
     private static final Logger LOGGER =
             Logger.getLogger(SourceService.class.getName());
 
+    private static final int WORKER_COUNT = 4;
+    private static final int QUEUE_CAPACITY = 8;
+
+    private static final int MAX_ASYNC_COLLECTIONS =
+            WORKER_COUNT + QUEUE_CAPACITY;
+
     private final SourceRegistry registry;
     private final ReviewCollector collector;
     private final ReviewSnapshotStore reviewSnapshots;
@@ -34,12 +40,16 @@ public class SourceService {
 
     private final ThreadPoolExecutor executor;
     private final ScheduledExecutorService scheduler;
+    private final ScheduledExecutorService delayScheduler;
     private final ExecutorStatusLogger statusLogger;
 
     private final Object stateLock = new Object();
     private final Object persistenceLock = new Object();
 
     private final Map<Long, String> collectionStatuses =
+            new LinkedHashMap<>();
+
+    private final Map<Long, AsyncCollectionTask> asyncCollections =
             new LinkedHashMap<>();
 
     private boolean closed;
@@ -115,11 +125,11 @@ public class SourceService {
         AtomicInteger threadNumber = new AtomicInteger();
 
         this.executor = new ThreadPoolExecutor(
-                4,
-                4,
+                WORKER_COUNT,
+                WORKER_COUNT,
                 1,
                 TimeUnit.SECONDS,
-                new ArrayBlockingQueue<>(8),
+                new ArrayBlockingQueue<>(QUEUE_CAPACITY),
                 task -> new Thread(
                         task,
                         "review-worker-" + threadNumber.incrementAndGet()
@@ -137,6 +147,14 @@ public class SourceService {
         if (metrics != null) {
             metrics.bindExecutor(executor);
         }
+
+        this.delayScheduler =
+                Executors.newSingleThreadScheduledExecutor(
+                        task -> new Thread(
+                                task,
+                                "review-delay-scheduler"
+                        )
+                );
 
         if (scheduleIntervalSeconds > 0) {
             this.scheduler =
@@ -257,52 +275,74 @@ public class SourceService {
                 return source;
             }
 
+            if (asyncCollections.size() >= MAX_ASYNC_COLLECTIONS) {
+                collectionStatuses.put(source.id(), "FAILED");
+
+                throw new RejectedExecutionException(
+                        "Collection service is busy"
+                );
+            }
+
             collectionStatuses.put(source.id(), "QUEUED");
 
-            Runnable task = () -> {
-                synchronized (stateLock) {
-                    if (closed) {
-                        collectionStatuses.put(source.id(), "FAILED");
-                        return;
-                    }
+            AsyncCollectionTask task =
+                    createAsyncCollectionTask(source);
 
-                    collectionStatuses.put(source.id(), "RUNNING");
-                }
-
-                try {
-                    executeCollection(source);
-
-                } catch (IOException exception) {
-                    LOGGER.log(
-                            Level.WARNING,
-                            "Collection failed for source " + source.id(),
-                            exception
-                    );
-                    markFailed(source.id());
-
-                } catch (InterruptedException exception) {
-                    Thread.currentThread().interrupt();
-                    markFailed(source.id());
-
-                } catch (RuntimeException exception) {
-                    LOGGER.log(
-                            Level.WARNING,
-                            "Collection failed for source " + source.id(),
-                            exception
-                    );
-                    markFailed(source.id());
-                }
-            };
+            asyncCollections.put(source.id(), task);
 
             try {
                 executor.execute(task);
+
             } catch (RejectedExecutionException exception) {
-                collectionStatuses.put(source.id(), "FAILED");
+                task.cancel();
                 throw exception;
             }
         }
 
         return source;
+    }
+
+    private AsyncCollectionTask createAsyncCollectionTask(
+            SourceRegistry.Source source
+    ) {
+        return new AsyncCollectionTask(
+                source,
+                collector,
+                executor,
+                delayScheduler,
+                stateLock,
+                metrics,
+                new AsyncCollectionTask.Callbacks() {
+
+                    @Override
+                    public void onStarted() {
+                        collectionStatuses.put(
+                                source.id(),
+                                "RUNNING"
+                        );
+                    }
+
+                    @Override
+                    public void store(
+                            List<ParsedReview> reviews
+                    ) throws IOException {
+
+                        storeReviews(source, reviews);
+                    }
+
+                    @Override
+                    public void onFinished(boolean successful) {
+                        asyncCollections.remove(source.id());
+
+                        collectionStatuses.put(
+                                source.id(),
+                                successful && !closed
+                                        ? "COMPLETED"
+                                        : "FAILED"
+                        );
+                    }
+                }
+        );
     }
 
     /**
@@ -325,7 +365,13 @@ public class SourceService {
         boolean successful = false;
 
         try {
-            collectAndStore(source);
+            List<ParsedReview> reviews =
+                    collector.collectFromObject(
+                            Long.toString(source.id()),
+                            source.url()
+                    );
+
+            storeReviews(source, reviews);
 
             synchronized (stateLock) {
                 successful = !closed;
@@ -343,15 +389,10 @@ public class SourceService {
         }
     }
 
-    private void collectAndStore(
-            SourceRegistry.Source source
-    ) throws IOException, InterruptedException {
-
-        List<ParsedReview> reviews =
-                collector.collectFromObject(
-                        Long.toString(source.id()),
-                        source.url()
-                );
+    private void storeReviews(
+            SourceRegistry.Source source,
+            List<ParsedReview> reviews
+    ) throws IOException {
 
         List<ParsedReview> snapshot = List.copyOf(reviews);
 
@@ -422,7 +463,14 @@ public class SourceService {
                     scheduler.shutdownNow();
                 }
 
+                delayScheduler.shutdownNow();
                 executor.shutdownNow();
+
+                for (AsyncCollectionTask task :
+                        List.copyOf(asyncCollections.values())) {
+
+                    task.cancel();
+                }
 
                 collectionStatuses.replaceAll((id, status) ->
                         "QUEUED".equals(status) || "RUNNING".equals(status)
@@ -440,6 +488,14 @@ public class SourceService {
             )) {
                 LOGGER.warning(
                         "Collection scheduler did not stop within 2 seconds"
+                );
+            }
+
+            if (!delayScheduler.awaitTermination(
+                    2, TimeUnit.SECONDS
+            )) {
+                LOGGER.warning(
+                        "Collection delay scheduler did not stop within 2 seconds"
                 );
             }
 

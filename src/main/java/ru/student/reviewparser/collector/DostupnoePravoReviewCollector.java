@@ -1,3 +1,4 @@
+
 package ru.student.reviewparser.collector;
 
 import org.jsoup.Jsoup;
@@ -48,22 +49,54 @@ public class DostupnoePravoReviewCollector implements ReviewCollector {
             String objectUrl
     ) throws IOException, InterruptedException {
 
+        return CollectionStep.runSynchronously(
+                startCollection(sourceKey, objectUrl)
+        );
+    }
+
+    @Override
+    public CollectionStep startCollection(
+            String sourceKey,
+            String objectUrl
+    ) {
         if (sourceKey == null || sourceKey.isBlank()) {
             throw new IllegalArgumentException(
                     "Source key must not be blank"
             );
         }
 
-        URI objectUri = validateObjectUrl(objectUrl);
+        return new HtmlCollection(
+                validateObjectUrl(objectUrl)
+        );
+    }
 
-        List<ParsedReview> allReviews = new ArrayList<>();
-        Set<String> processedIds = new LinkedHashSet<>();
+    private final class HtmlCollection implements CollectionStep {
 
-        URI currentPageUri = objectUri;
+        private final URI objectUri;
 
-        for (int pageNumber = 1;
-             pageNumber <= MAX_PAGES;
-             pageNumber++) {
+        private final List<ParsedReview> allReviews =
+                new ArrayList<>();
+
+        private final Set<String> processedIds =
+                new LinkedHashSet<>();
+
+        private URI currentPageUri;
+        private int pageNumber = 1;
+
+        private HtmlCollection(URI objectUri) {
+            this.objectUri = objectUri;
+            this.currentPageUri = objectUri;
+        }
+
+        @Override
+        public CollectionStep.Result execute()
+                throws IOException, InterruptedException {
+
+            if (Thread.interrupted()) {
+                throw new InterruptedException(
+                        "Dostupnoe Pravo collection interrupted"
+                );
+            }
 
             String html = loader.load(
                     currentPageUri.toString()
@@ -83,7 +116,7 @@ public class DostupnoePravoReviewCollector implements ReviewCollector {
             );
 
             if (pageNumber == MAX_PAGES) {
-                break;
+                return new CollectionStep.Completed(allReviews);
             }
 
             URI nextPageUri = findNextPage(
@@ -94,14 +127,17 @@ public class DostupnoePravoReviewCollector implements ReviewCollector {
             );
 
             if (nextPageUri == null) {
-                break;
+                return new CollectionStep.Completed(allReviews);
             }
 
-            Thread.sleep(PAGE_PAUSE_MILLIS);
             currentPageUri = nextPageUri;
-        }
+            pageNumber++;
 
-        return List.copyOf(allReviews);
+            return new CollectionStep.Deferred(
+                    PAGE_PAUSE_MILLIS,
+                    this
+            );
+        }
     }
 
     private Document parseObjectHtml(
