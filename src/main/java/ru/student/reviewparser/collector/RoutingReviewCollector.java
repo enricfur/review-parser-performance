@@ -19,6 +19,7 @@ public final class RoutingReviewCollector implements ReviewCollector {
     ) {
         this.appleCollector =
                 Objects.requireNonNull(appleCollector);
+
         this.dostupnoePravoCollector =
                 Objects.requireNonNull(dostupnoePravoCollector);
     }
@@ -29,6 +30,16 @@ public final class RoutingReviewCollector implements ReviewCollector {
             String objectUrl
     ) throws IOException, InterruptedException {
 
+        return CollectionStep.runSynchronously(
+                startCollection(sourceKey, objectUrl)
+        );
+    }
+
+    @Override
+    public CollectionStep startCollection(
+            String sourceKey,
+            String objectUrl
+    ) {
         if (sourceKey == null || sourceKey.isBlank()) {
             throw new IllegalArgumentException(
                     "Source key must not be blank"
@@ -41,13 +52,13 @@ public final class RoutingReviewCollector implements ReviewCollector {
 
         return switch (uri.getHost()) {
             case "apps.apple.com" ->
-                    appleCollector.collectFromObject(
+                    appleCollector.startCollection(
                             sourceKey,
                             uri.toASCIIString()
                     );
 
             case "dostupnoepravo.ru" ->
-                    dostupnoePravoCollector.collectFromObject(
+                    dostupnoePravoCollector.startCollection(
                             sourceKey,
                             uri.toASCIIString()
                     );

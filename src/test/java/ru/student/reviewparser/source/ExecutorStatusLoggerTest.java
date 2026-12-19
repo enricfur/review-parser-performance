@@ -4,12 +4,14 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ExecutorStatusLoggerTest {
@@ -75,6 +77,86 @@ class ExecutorStatusLoggerTest {
 
         } finally {
             logger.close();
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void usesConfiguredLoggingInterval()
+            throws InterruptedException {
+
+        CountDownLatch statusRead = new CountDownLatch(1);
+
+        ThreadPoolExecutor executor = new ThreadPoolExecutor(
+                1,
+                1,
+                1,
+                TimeUnit.SECONDS,
+                new ArrayBlockingQueue<>(1)
+        ) {
+            @Override
+            public int getActiveCount() {
+                statusRead.countDown();
+                return super.getActiveCount();
+            }
+        };
+
+        try (ExecutorStatusLogger logger =
+                     new ExecutorStatusLogger(executor, 1)) {
+
+            logger.start();
+
+            assertTrue(
+                    statusRead.await(5, TimeUnit.SECONDS),
+                    "Logger must read executor status "
+                            + "using the configured interval"
+            );
+
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void validatesLoggingIntervalBounds() {
+
+        ThreadPoolExecutor executor = new ThreadPoolExecutor(
+                1,
+                1,
+                1,
+                TimeUnit.SECONDS,
+                new ArrayBlockingQueue<>(1)
+        );
+
+        try {
+            assertThrows(
+                    IllegalArgumentException.class,
+                    () -> new ExecutorStatusLogger(executor, 0)
+            );
+
+            assertThrows(
+                    IllegalArgumentException.class,
+                    () -> new ExecutorStatusLogger(executor, -1)
+            );
+
+            assertThrows(
+                    IllegalArgumentException.class,
+                    () -> new ExecutorStatusLogger(
+                            executor,
+                            Long.MAX_VALUE / 1000 + 1
+                    )
+            );
+
+            try (ExecutorStatusLogger logger =
+                         new ExecutorStatusLogger(
+                                 executor,
+                                 Long.MAX_VALUE / 1000
+                         )) {
+
+                assertNotNull(logger);
+            }
+
+        } finally {
             executor.shutdownNow();
         }
     }

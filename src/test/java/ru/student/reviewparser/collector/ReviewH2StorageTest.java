@@ -1,15 +1,14 @@
 package ru.student.reviewparser.collector;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.aop.support.AopUtils;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabase;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
-import org.springframework.transaction.support.TransactionTemplate;
+import ru.student.reviewparser.H2StorageTestContext;
 import ru.student.reviewparser.model.ParsedReview;
-import ru.student.reviewparser.source.SourceH2Storage;
 import ru.student.reviewparser.source.SourceRegistry;
+import ru.student.reviewparser.source.SourceStorage;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -30,23 +29,16 @@ class ReviewH2StorageTest {
                 .addScript("schema.sql")
                 .build();
 
-        try {
-            JdbcTemplate jdbcTemplate = new JdbcTemplate(database);
+        try (var context =
+                     H2StorageTestContext.create(database, null)) {
 
-            TransactionTemplate transactionTemplate =
-                    new TransactionTemplate(
-                            new DataSourceTransactionManager(database)
-                    );
+            SourceStorage sourceStorage =
+                    context.getBean(SourceStorage.class);
 
-            SourceH2Storage sourceStorage = new SourceH2Storage(
-                    jdbcTemplate,
-                    transactionTemplate
-            );
+            ReviewStorage reviewStorage =
+                    context.getBean(ReviewStorage.class);
 
-            ReviewH2Storage reviewStorage = new ReviewH2Storage(
-                    jdbcTemplate,
-                    transactionTemplate
-            );
+            assertTrue(AopUtils.isAopProxy(reviewStorage));
 
             sourceStorage.save(List.of(
                     new SourceRegistry.Source(
@@ -81,6 +73,16 @@ class ReviewH2StorageTest {
                     LocalDate.of(2026, 10, 21)
             );
 
+            ParsedReview otherSourceReview = new ParsedReview(
+                    "review-3",
+                    "https://apps.apple.com/ru/app/test/id123456789",
+                    "Третий автор",
+                    "Третий отзыв",
+                    "Текст третьего отзыва",
+                    new BigDecimal("5"),
+                    LocalDate.of(2026, 10, 22)
+            );
+
             Map<Long, List<ParsedReview>> snapshots =
                     new LinkedHashMap<>();
 
@@ -89,9 +91,30 @@ class ReviewH2StorageTest {
                     List.of(firstReview, secondReview)
             );
 
-            snapshots.put(2L, List.of());
+            snapshots.put(
+                    2L,
+                    List.of(otherSourceReview)
+            );
 
             reviewStorage.save(snapshots);
+
+            assertEquals(
+                    snapshots,
+                    reviewStorage.load()
+            );
+
+            snapshots.put(1L, List.of(secondReview));
+
+            reviewStorage.saveUpdatedSource(1L, snapshots);
+
+            assertEquals(
+                    snapshots,
+                    reviewStorage.load()
+            );
+
+            snapshots.put(1L, List.of());
+
+            reviewStorage.saveUpdatedSource(1L, snapshots);
 
             assertEquals(
                     snapshots,

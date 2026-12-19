@@ -20,3 +20,6 @@ CREATE TABLE IF NOT EXISTS reviews (
         FOREIGN KEY (source_id)
         REFERENCES sources(id)
 );
+
+CREATE INDEX IF NOT EXISTS idx_reviews_source_position_external
+    ON reviews (source_id, review_position, external_id);

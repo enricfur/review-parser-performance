@@ -62,7 +62,6 @@ public class DostupnoePravoReviewParser {
         );
 
         String author = parseAuthor(review, safeUrl);
-
         String content = requiredText(
                 review,
                 ".review-text",
@@ -104,15 +103,29 @@ public class DostupnoePravoReviewParser {
         );
     }
 
+    /**
+     * Parses a review card from an existing DOM tree
+     * without serializing and parsing its HTML again.
+     */
+    public ParsedReview parseCardElement(
+            Element card,
+            String objectUrl
+    ) {
+        if (metrics == null) {
+            return parseCardElementInternal(card, objectUrl);
+        }
+
+        return metrics.recordParsing(
+                () -> parseCardElementInternal(card, objectUrl)
+        );
+    }
+
     private ParsedReview parseCardInternal(
             String cardHtml,
             String objectUrl
     ) {
         URI objectUri = validateObjectUrl(objectUrl);
-
-        String safeObjectUrl = objectUri.getScheme() + "://"
-                + objectUri.getRawAuthority()
-                + objectUri.getRawPath();
+        String safeObjectUrl = safeObjectUrl(objectUri);
 
         if (cardHtml == null || cardHtml.isBlank()) {
             throw error(safeObjectUrl, "review", "empty HTML");
@@ -127,6 +140,37 @@ public class DostupnoePravoReviewParser {
                 "review"
         );
 
+        return parseCardFields(card, objectUri, safeObjectUrl);
+    }
+
+    private ParsedReview parseCardElementInternal(
+            Element card,
+            String objectUrl
+    ) {
+        URI objectUri = validateObjectUrl(objectUrl);
+        String safeObjectUrl = safeObjectUrl(objectUri);
+
+        if (card == null
+                || !card.hasClass("review-single")
+                || !card.hasAttr("data-id")) {
+
+            throw error(safeObjectUrl, "review", "missing");
+        }
+
+        return parseCardFields(card, objectUri, safeObjectUrl);
+    }
+
+    private String safeObjectUrl(URI objectUri) {
+        return objectUri.getScheme() + "://"
+                + objectUri.getRawAuthority()
+                + objectUri.getRawPath();
+    }
+
+    private ParsedReview parseCardFields(
+            Element card,
+            URI objectUri,
+            String safeObjectUrl
+    ) {
         String id = card.attr("data-id").strip();
 
         if (!id.matches("[0-9]+")) {
@@ -136,7 +180,6 @@ public class DostupnoePravoReviewParser {
         String cardUrl = safeObjectUrl + "#review-" + id;
 
         String author = parseAuthor(card, cardUrl);
-
         String content = requiredText(
                 card,
                 ".review-text",
@@ -302,11 +345,9 @@ public class DostupnoePravoReviewParser {
             String field
     ) {
         Element element = parent.selectFirst(selector);
-
         if (element == null) {
             throw error(sourceUrl, field, "missing");
         }
-
         return element;
     }
 
