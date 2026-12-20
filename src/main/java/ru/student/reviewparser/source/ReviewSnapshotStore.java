@@ -2,6 +2,7 @@ package ru.student.reviewparser.source;
 
 import ru.student.reviewparser.collector.ReviewStorage;
 import ru.student.reviewparser.model.ParsedReview;
+import ru.student.reviewparser.query.ReviewQueryService;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -14,10 +15,12 @@ import java.util.Map;
 /**
  * Manages immutable review snapshots and their persistence.
  *
- * Writes must be serialized by the owning SourceService.
+ * Writes are serialized by the collection service.
  * Reads can safely access the published snapshot independently.
+ * The query service accesses snapshots through a read-only contract.
  */
-final class ReviewSnapshotStore {
+final class ReviewSnapshotStore
+        implements ReviewQueryService.SnapshotReader {
 
     private final ReviewStorage storage;
 
@@ -82,11 +85,13 @@ final class ReviewSnapshotStore {
         currentSnapshot = nextSnapshot;
     }
 
-    List<ParsedReview> findAll() {
+    @Override
+    public List<ParsedReview> findAll() {
         return currentSnapshot.allReviews();
     }
 
-    List<ParsedReview> findBySource(long sourceId) {
+    @Override
+    public List<ParsedReview> findBySource(long sourceId) {
         return currentSnapshot.reviewsBySource()
                 .getOrDefault(sourceId, List.of());
     }

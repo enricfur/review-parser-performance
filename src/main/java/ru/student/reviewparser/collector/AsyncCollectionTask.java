@@ -1,8 +1,6 @@
-package ru.student.reviewparser.source;
+package ru.student.reviewparser.collector;
 
 import io.micrometer.core.instrument.Timer;
-import ru.student.reviewparser.collector.CollectionStep;
-import ru.student.reviewparser.collector.ReviewCollector;
 import ru.student.reviewparser.metrics.ParserMetrics;
 import ru.student.reviewparser.model.ParsedReview;
 
@@ -23,7 +21,8 @@ final class AsyncCollectionTask implements Runnable {
 
     private static final long DISPATCH_RETRY_MILLIS = 10;
 
-    private final SourceRegistry.Source source;
+    private final long sourceId;
+    private final String sourceUrl;
     private final ReviewCollector collector;
     private final ThreadPoolExecutor executor;
     private final ScheduledExecutorService delayScheduler;
@@ -38,7 +37,8 @@ final class AsyncCollectionTask implements Runnable {
     private boolean finished;
 
     AsyncCollectionTask(
-            SourceRegistry.Source source,
+            long sourceId,
+            String sourceUrl,
             ReviewCollector collector,
             ThreadPoolExecutor executor,
             ScheduledExecutorService delayScheduler,
@@ -46,7 +46,8 @@ final class AsyncCollectionTask implements Runnable {
             ParserMetrics metrics,
             Callbacks callbacks
     ) {
-        this.source = Objects.requireNonNull(source);
+        this.sourceId = sourceId;
+        this.sourceUrl = Objects.requireNonNull(sourceUrl);
         this.collector = Objects.requireNonNull(collector);
         this.executor = Objects.requireNonNull(executor);
         this.delayScheduler =
@@ -87,8 +88,8 @@ final class AsyncCollectionTask implements Runnable {
 
             if (current == null) {
                 current = collector.startCollection(
-                        Long.toString(source.id()),
-                        source.url()
+                        Long.toString(sourceId),
+                        sourceUrl
                 );
             }
 
@@ -110,7 +111,7 @@ final class AsyncCollectionTask implements Runnable {
         } catch (IOException | RuntimeException exception) {
             LOGGER.log(
                     Level.WARNING,
-                    "Collection failed for source " + source.id(),
+                    "Collection failed for source " + sourceId,
                     exception
             );
 
