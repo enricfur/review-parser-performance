@@ -6,6 +6,9 @@ import org.jsoup.nodes.Element;
 import ru.student.reviewparser.model.ParsedReview;
 import ru.student.reviewparser.parser.DostupnoePravoReviewParser;
 import ru.student.reviewparser.source.SourceUrlPolicy;
+import ru.student.reviewparser.tracing.ReviewTracing;
+import ru.student.reviewparser.tracing.ReviewTracing.Outcome;
+import ru.student.reviewparser.tracing.ReviewTracing.Stage;
 
 import java.io.IOException;
 import java.net.URI;
@@ -33,13 +36,27 @@ public class DostupnoePravoReviewCollector implements ReviewCollector {
 
     private final HtmlLoader loader;
     private final DostupnoePravoReviewParser parser;
+    private final ReviewTracing tracing;
 
     public DostupnoePravoReviewCollector(
             HtmlLoader loader,
             DostupnoePravoReviewParser parser
     ) {
+        this(
+                loader,
+                parser,
+                ReviewTracing.disabled()
+        );
+    }
+
+    public DostupnoePravoReviewCollector(
+            HtmlLoader loader,
+            DostupnoePravoReviewParser parser,
+            ReviewTracing tracing
+    ) {
         this.loader = Objects.requireNonNull(loader);
         this.parser = Objects.requireNonNull(parser);
+        this.tracing = Objects.requireNonNull(tracing);
     }
 
     @Override
@@ -67,6 +84,74 @@ public class DostupnoePravoReviewCollector implements ReviewCollector {
         return new HtmlCollection(
                 validateObjectUrl(objectUrl)
         );
+    }
+
+    private String loadHtml(String url)
+            throws IOException, InterruptedException {
+
+        Stage loadStage =
+                tracing.start("review.load.html");
+
+        try (var scope = loadStage.openScope()) {
+
+            String html = loader.load(url);
+
+            loadStage.finish(Outcome.SUCCESS);
+
+            return html;
+
+        } catch (InterruptedException exception) {
+            loadStage.finish(Outcome.CANCELLED);
+            throw exception;
+
+        } catch (IOException | RuntimeException | Error exception) {
+            loadStage.fail(exception);
+            throw exception;
+        }
+    }
+
+    private ParsedReview parseReview(
+            String html,
+            String reviewUrl
+    ) {
+        Stage parseStage =
+                tracing.start("review.parse.html.detail");
+
+        try (var scope = parseStage.openScope()) {
+
+            ParsedReview review =
+                    parser.parse(html, reviewUrl);
+
+            parseStage.finish(Outcome.SUCCESS);
+
+            return review;
+
+        } catch (RuntimeException | Error exception) {
+            parseStage.fail(exception);
+            throw exception;
+        }
+    }
+
+    private ParsedReview parseReviewCard(
+            Element card,
+            String objectUrl
+    ) {
+        Stage parseStage =
+                tracing.start("review.parse.html.card");
+
+        try (var scope = parseStage.openScope()) {
+
+            ParsedReview review =
+                    parser.parseCardElement(card, objectUrl);
+
+            parseStage.finish(Outcome.SUCCESS);
+
+            return review;
+
+        } catch (RuntimeException | Error exception) {
+            parseStage.fail(exception);
+            throw exception;
+        }
     }
 
     private final class HtmlCollection implements CollectionStep {
@@ -97,7 +182,7 @@ public class DostupnoePravoReviewCollector implements ReviewCollector {
                 );
             }
 
-            String html = loader.load(
+            String html = loadHtml(
                     currentPageUri.toString()
             );
 
@@ -143,16 +228,30 @@ public class DostupnoePravoReviewCollector implements ReviewCollector {
             String html,
             URI pageUri
     ) {
-        if (html == null || html.isBlank()) {
-            throw new IllegalArgumentException(
-                    "Dostupnoe Pravo object HTML is empty"
-            );
-        }
+        Stage parseStage =
+                tracing.start("review.parse.html.document");
 
-        return Jsoup.parse(
-                html,
-                pageUri.toString()
-        );
+        try (var scope = parseStage.openScope()) {
+
+            if (html == null || html.isBlank()) {
+                throw new IllegalArgumentException(
+                        "Dostupnoe Pravo object HTML is empty"
+                );
+            }
+
+            Document document = Jsoup.parse(
+                    html,
+                    pageUri.toString()
+            );
+
+            parseStage.finish(Outcome.SUCCESS);
+
+            return document;
+
+        } catch (RuntimeException | Error exception) {
+            parseStage.fail(exception);
+            throw exception;
+        }
     }
 
     private void collectPageReviews(
@@ -183,9 +282,9 @@ public class DostupnoePravoReviewCollector implements ReviewCollector {
         );
 
         for (String reviewUrl : reviewUrls) {
-            String reviewHtml = loader.load(reviewUrl);
+            String reviewHtml = loadHtml(reviewUrl);
 
-            ParsedReview review = parser.parse(
+            ParsedReview review = parseReview(
                     reviewHtml,
                     reviewUrl
             );
@@ -224,14 +323,14 @@ public class DostupnoePravoReviewCollector implements ReviewCollector {
             ParsedReview review;
 
             if (reviewUrl != null) {
-                String reviewHtml = loader.load(reviewUrl);
+                String reviewHtml = loadHtml(reviewUrl);
 
-                review = parser.parse(
+                review = parseReview(
                         reviewHtml,
                         reviewUrl
                 );
             } else {
-                review = parser.parseCardElement(
+                review = parseReviewCard(
                         card,
                         objectUri.toString()
                 );

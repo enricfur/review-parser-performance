@@ -7,6 +7,9 @@ import ru.student.reviewparser.collector.ReviewStorage;
 import ru.student.reviewparser.metrics.ParserMetrics;
 import ru.student.reviewparser.model.ParsedReview;
 import ru.student.reviewparser.query.ReviewQueryService;
+import ru.student.reviewparser.tracing.ReviewTracing;
+import ru.student.reviewparser.tracing.ReviewTracing.Outcome;
+import ru.student.reviewparser.tracing.ReviewTracing.Stage;
 
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -21,6 +24,7 @@ public class SourceService {
     private final SourceRegistry registry;
     private final ReviewCollectionService collectionService;
     private final ReviewQueryService queryService;
+    private final ReviewTracing tracing;
 
     public SourceService(
             SourceRegistry registry,
@@ -77,8 +81,29 @@ public class SourceService {
             ParserMetrics metrics,
             long statusLogIntervalSeconds
     ) {
+        this(
+                registry,
+                collector,
+                scheduleIntervalSeconds,
+                reviewStorage,
+                metrics,
+                statusLogIntervalSeconds,
+                ReviewTracing.disabled()
+        );
+    }
+
+    public SourceService(
+            SourceRegistry registry,
+            ReviewCollector collector,
+            long scheduleIntervalSeconds,
+            ReviewStorage reviewStorage,
+            ParserMetrics metrics,
+            long statusLogIntervalSeconds,
+            ReviewTracing tracing
+    ) {
         this.registry = Objects.requireNonNull(registry);
         Objects.requireNonNull(collector);
+        this.tracing = Objects.requireNonNull(tracing);
 
         if (scheduleIntervalSeconds < 0) {
             throw new IllegalArgumentException(
@@ -103,7 +128,8 @@ public class SourceService {
                 reviewSnapshots::replace,
                 metrics,
                 scheduleIntervalSeconds,
-                statusLogIntervalSeconds
+                statusLogIntervalSeconds,
+                tracing
         );
     }
 
@@ -111,7 +137,8 @@ public class SourceService {
             String url
     ) throws IOException, InterruptedException {
 
-        SourceRegistry.Source source = registry.register(url);
+        SourceRegistry.Source source =
+                registerSource(url);
 
         collectionService.collectSynchronously(
                 toCollectionTarget(source)
@@ -123,13 +150,36 @@ public class SourceService {
     public SourceRegistry.Source registerAndCollectAsync(
             String url
     ) {
-        SourceRegistry.Source source = registry.register(url);
+        SourceRegistry.Source source =
+                registerSource(url);
 
         collectionService.collectAsync(
                 toCollectionTarget(source)
         );
 
         return source;
+    }
+
+    private SourceRegistry.Source registerSource(
+            String url
+    ) {
+        Stage registrationStage =
+                tracing.start("review.source.register");
+
+        try (var scope = registrationStage.openScope()) {
+
+            SourceRegistry.Source source =
+                    registry.register(url);
+
+            registrationStage.finish(Outcome.SUCCESS);
+
+            return source;
+
+        } catch (RuntimeException | Error failure) {
+            registrationStage.fail(failure);
+
+            throw failure;
+        }
     }
 
     public String findCollectionStatus(long sourceId) {

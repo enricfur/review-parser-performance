@@ -4,6 +4,9 @@ import io.micrometer.core.instrument.Timer;
 import ru.student.reviewparser.metrics.ParserMetrics;
 import ru.student.reviewparser.model.ParsedReview;
 import ru.student.reviewparser.source.ExecutorStatusLogger;
+import ru.student.reviewparser.tracing.ReviewTracing;
+import ru.student.reviewparser.tracing.ReviewTracing.Outcome;
+import ru.student.reviewparser.tracing.ReviewTracing.Stage;
 
 import java.io.IOException;
 import java.util.LinkedHashMap;
@@ -40,6 +43,7 @@ public final class ReviewCollectionService
             registeredSources;
     private final ResultWriter resultWriter;
     private final ParserMetrics metrics;
+    private final ReviewTracing tracing;
 
     private final ThreadPoolExecutor executor;
     private final ScheduledExecutorService scheduler;
@@ -65,12 +69,33 @@ public final class ReviewCollectionService
             long scheduleIntervalSeconds,
             long statusLogIntervalSeconds
     ) {
+        this(
+                collector,
+                registeredSources,
+                resultWriter,
+                metrics,
+                scheduleIntervalSeconds,
+                statusLogIntervalSeconds,
+                ReviewTracing.disabled()
+        );
+    }
+
+    public ReviewCollectionService(
+            ReviewCollector collector,
+            Supplier<List<CollectionTarget>> registeredSources,
+            ResultWriter resultWriter,
+            ParserMetrics metrics,
+            long scheduleIntervalSeconds,
+            long statusLogIntervalSeconds,
+            ReviewTracing tracing
+    ) {
         this.collector = Objects.requireNonNull(collector);
         this.registeredSources =
                 Objects.requireNonNull(registeredSources);
         this.resultWriter =
                 Objects.requireNonNull(resultWriter);
         this.metrics = metrics;
+        this.tracing = Objects.requireNonNull(tracing);
 
         if (scheduleIntervalSeconds < 0) {
             throw new IllegalArgumentException(
@@ -150,7 +175,7 @@ public final class ReviewCollectionService
                 }
 
                 try {
-                    collectAsync(target);
+                    collectAsync(target, true);
 
                 } catch (RejectedExecutionException exception) {
                     LOGGER.log(
@@ -187,6 +212,9 @@ public final class ReviewCollectionService
 
         synchronized (stateLock) {
             if (closed) {
+                tracing.start("review.collection")
+                        .finish(Outcome.REJECTED);
+
                 throw new RejectedExecutionException(
                         "Collection service is shutting down"
                 );
@@ -202,24 +230,50 @@ public final class ReviewCollectionService
             collectionStatuses.put(target.id(), "RUNNING");
         }
 
-        try {
-            executeCollection(target);
+        Stage collectionStage =
+                tracing.start("review.collection");
 
-        } catch (IOException | InterruptedException exception) {
+        try (var scope = collectionStage.openScope()) {
+
+            boolean successful = executeCollection(target);
+
+            collectionStage.finish(
+                    successful
+                            ? Outcome.SUCCESS
+                            : Outcome.CANCELLED
+            );
+
+        } catch (InterruptedException exception) {
             markFailed(target.id());
+            collectionStage.finish(Outcome.CANCELLED);
             throw exception;
 
-        } catch (RuntimeException exception) {
+        } catch (IOException | RuntimeException exception) {
             markFailed(target.id());
+            collectionStage.fail(exception);
             throw exception;
+
+        } catch (Error error) {
+            collectionStage.fail(error);
+            throw error;
         }
     }
 
     public void collectAsync(CollectionTarget target) {
+        collectAsync(target, false);
+    }
+
+    private void collectAsync(
+            CollectionTarget target,
+            boolean scheduled
+    ) {
         Objects.requireNonNull(target);
 
         synchronized (stateLock) {
             if (closed) {
+                startCollectionStage(scheduled)
+                        .finish(Outcome.REJECTED);
+
                 throw new RejectedExecutionException(
                         "Collection service is shutting down"
                 );
@@ -229,8 +283,13 @@ public final class ReviewCollectionService
                 return;
             }
 
+            Stage collectionStage =
+                    startCollectionStage(scheduled);
+
             if (asyncCollections.size() >= MAX_ASYNC_COLLECTIONS) {
                 collectionStatuses.put(target.id(), "FAILED");
+
+                collectionStage.finish(Outcome.REJECTED);
 
                 throw new RejectedExecutionException(
                         "Collection service is busy"
@@ -240,7 +299,10 @@ public final class ReviewCollectionService
             collectionStatuses.put(target.id(), "QUEUED");
 
             AsyncCollectionTask task =
-                    createAsyncCollectionTask(target);
+                    createAsyncCollectionTask(
+                            target,
+                            collectionStage
+                    );
 
             asyncCollections.put(target.id(), task);
 
@@ -248,14 +310,23 @@ public final class ReviewCollectionService
                 executor.execute(task);
 
             } catch (RejectedExecutionException exception) {
-                task.cancel();
+                task.reject();
                 throw exception;
             }
         }
     }
 
+    private Stage startCollectionStage(boolean scheduled) {
+        return scheduled
+                ? tracing.startRoot(
+                "review.collection.scheduled"
+        )
+                : tracing.start("review.collection");
+    }
+
     private AsyncCollectionTask createAsyncCollectionTask(
-            CollectionTarget target
+            CollectionTarget target,
+            Stage collectionStage
     ) {
         return new AsyncCollectionTask(
                 target.id(),
@@ -294,7 +365,8 @@ public final class ReviewCollectionService
                                         : "FAILED"
                         );
                     }
-                }
+                },
+                collectionStage
         );
     }
 
@@ -308,7 +380,7 @@ public final class ReviewCollectionService
                 || "RUNNING".equals(status);
     }
 
-    private void executeCollection(
+    private boolean executeCollection(
             CollectionTarget target
     ) throws IOException, InterruptedException {
 
@@ -340,6 +412,8 @@ public final class ReviewCollectionService
                 metrics.finishCollection(sample, successful);
             }
         }
+
+        return successful;
     }
 
     private void storeReviews(
@@ -347,16 +421,43 @@ public final class ReviewCollectionService
             List<ParsedReview> reviews
     ) throws IOException {
 
-        List<ParsedReview> snapshot = List.copyOf(reviews);
+        Stage saveStage =
+                tracing.start("review.collection.save");
 
-        synchronized (persistenceLock) {
-            synchronized (stateLock) {
-                if (closed) {
-                    return;
+        boolean saved = false;
+        Throwable failure = null;
+
+        try (var scope = saveStage.openScope()) {
+
+            List<ParsedReview> snapshot =
+                    List.copyOf(reviews);
+
+            synchronized (persistenceLock) {
+                synchronized (stateLock) {
+                    if (closed) {
+                        return;
+                    }
                 }
+
+                resultWriter.replace(sourceId, snapshot);
+
+                saved = true;
             }
 
-            resultWriter.replace(sourceId, snapshot);
+        } catch (IOException | RuntimeException | Error exception) {
+            failure = exception;
+            throw exception;
+
+        } finally {
+            if (failure != null) {
+                saveStage.fail(failure);
+            } else {
+                saveStage.finish(
+                        saved
+                                ? Outcome.SUCCESS
+                                : Outcome.CANCELLED
+                );
+            }
         }
     }
 
