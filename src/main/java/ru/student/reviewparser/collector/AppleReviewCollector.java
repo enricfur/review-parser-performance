@@ -3,6 +3,9 @@ package ru.student.reviewparser.collector;
 import ru.student.reviewparser.model.ParsedReview;
 import ru.student.reviewparser.parser.AppleFeedParser;
 import ru.student.reviewparser.source.SourceUrlPolicy;
+import ru.student.reviewparser.tracing.ReviewTracing;
+import ru.student.reviewparser.tracing.ReviewTracing.Outcome;
+import ru.student.reviewparser.tracing.ReviewTracing.Stage;
 
 import java.io.IOException;
 import java.net.URI;
@@ -29,12 +32,31 @@ public class AppleReviewCollector implements ReviewCollector {
     private final JsonLoader loader;
     private final AppleFeedParser parser;
     private final Duration retryPause;
+    private final ReviewTracing tracing;
 
     public AppleReviewCollector(
             JsonLoader loader,
             AppleFeedParser parser
     ) {
-        this(loader, parser, DEFAULT_RETRY_PAUSE);
+        this(
+                loader,
+                parser,
+                DEFAULT_RETRY_PAUSE,
+                ReviewTracing.disabled()
+        );
+    }
+
+    public AppleReviewCollector(
+            JsonLoader loader,
+            AppleFeedParser parser,
+            ReviewTracing tracing
+    ) {
+        this(
+                loader,
+                parser,
+                DEFAULT_RETRY_PAUSE,
+                tracing
+        );
     }
 
     AppleReviewCollector(
@@ -42,9 +64,24 @@ public class AppleReviewCollector implements ReviewCollector {
             AppleFeedParser parser,
             Duration retryPause
     ) {
+        this(
+                loader,
+                parser,
+                retryPause,
+                ReviewTracing.disabled()
+        );
+    }
+
+    AppleReviewCollector(
+            JsonLoader loader,
+            AppleFeedParser parser,
+            Duration retryPause,
+            ReviewTracing tracing
+    ) {
         this.loader = Objects.requireNonNull(loader);
         this.parser = Objects.requireNonNull(parser);
         this.retryPause = Objects.requireNonNull(retryPause);
+        this.tracing = Objects.requireNonNull(tracing);
 
         if (retryPause.isNegative()) {
             throw new IllegalArgumentException(
@@ -109,6 +146,52 @@ public class AppleReviewCollector implements ReviewCollector {
                 feedSuffix,
                 appUri.toASCIIString()
         );
+    }
+
+    private String loadFeed(String feedUrl)
+            throws IOException, InterruptedException {
+
+        Stage loadStage =
+                tracing.start("review.load.json");
+
+        try (var scope = loadStage.openScope()) {
+
+            String json = loader.load(feedUrl);
+
+            loadStage.finish(Outcome.SUCCESS);
+
+            return json;
+
+        } catch (InterruptedException exception) {
+            loadStage.finish(Outcome.CANCELLED);
+            throw exception;
+
+        } catch (IOException | RuntimeException | Error exception) {
+            loadStage.fail(exception);
+            throw exception;
+        }
+    }
+
+    private List<ParsedReview> parseFeed(
+            String json,
+            String appUrl
+    ) {
+        Stage parseStage =
+                tracing.start("review.parse.json");
+
+        try (var scope = parseStage.openScope()) {
+
+            List<ParsedReview> reviews =
+                    parser.parse(json, appUrl);
+
+            parseStage.finish(Outcome.SUCCESS);
+
+            return reviews;
+
+        } catch (RuntimeException | Error exception) {
+            parseStage.fail(exception);
+            throw exception;
+        }
     }
 
     private final class AppleCollection implements CollectionStep {
@@ -201,8 +284,8 @@ public class AppleReviewCollector implements ReviewCollector {
 
                 try {
                     List<ParsedReview> reviews =
-                            parser.parse(
-                                    loader.load(feedUrl),
+                            parseFeed(
+                                    loadFeed(feedUrl),
                                     appUrl
                             );
 

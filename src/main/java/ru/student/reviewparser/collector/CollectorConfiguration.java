@@ -1,11 +1,13 @@
 package ru.student.reviewparser.collector;
 
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.tracing.Tracer;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
+import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 import ru.student.reviewparser.metrics.ParserMetrics;
@@ -16,6 +18,7 @@ import ru.student.reviewparser.source.SourceH2Storage;
 import ru.student.reviewparser.source.SourceRegistry;
 import ru.student.reviewparser.source.SourceService;
 import ru.student.reviewparser.source.SourceStorage;
+import ru.student.reviewparser.tracing.ReviewTracing;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -27,6 +30,18 @@ public class CollectorConfiguration {
     @Bean
     public ParserMetrics parserMetrics(MeterRegistry meterRegistry) {
         return new ParserMetrics(meterRegistry);
+    }
+
+    @Bean
+    @Profile("tracing")
+    public ReviewTracing reviewTracing(Tracer tracer) {
+        return new ReviewTracing(tracer);
+    }
+
+    @Bean
+    @Profile("!tracing")
+    public ReviewTracing disabledReviewTracing() {
+        return ReviewTracing.disabled();
     }
 
     @Bean
@@ -56,17 +71,27 @@ public class CollectorConfiguration {
     @Bean
     public AppleReviewCollector appleReviewCollector(
             JsonLoader loader,
-            AppleFeedParser parser
+            AppleFeedParser parser,
+            ReviewTracing tracing
     ) {
-        return new AppleReviewCollector(loader, parser);
+        return new AppleReviewCollector(
+                loader,
+                parser,
+                tracing
+        );
     }
 
     @Bean
     public DostupnoePravoReviewCollector dostupnoePravoReviewCollector(
             HtmlLoader loader,
-            DostupnoePravoReviewParser parser
+            DostupnoePravoReviewParser parser,
+            ReviewTracing tracing
     ) {
-        return new DostupnoePravoReviewCollector(loader, parser);
+        return new DostupnoePravoReviewCollector(
+                loader,
+                parser,
+                tracing
+        );
     }
 
     @Bean
@@ -146,6 +171,7 @@ public class CollectorConfiguration {
             ReviewCollector collector,
             ReviewStorage reviewStorage,
             ParserMetrics metrics,
+            ReviewTracing tracing,
             @Value("${review.collection.schedule-interval-seconds:60}")
             long scheduleIntervalSeconds,
             @Value("${review.executor.status-log-interval-seconds:30}")
@@ -157,7 +183,8 @@ public class CollectorConfiguration {
                 scheduleIntervalSeconds,
                 reviewStorage,
                 metrics,
-                statusLogIntervalSeconds
+                statusLogIntervalSeconds,
+                tracing
         );
     }
 }
